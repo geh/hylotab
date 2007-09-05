@@ -97,6 +97,11 @@ frameOptions = ["-trans", "-k4", "-intrans", "-refl", "-kt", "-irrefl",
                 "-kd5", "-k45", "-kd45", "-kb4", "-ktb", "-antisymm"]
 \end{code}
 
+\begin{code}
+topoOptions :: [String] 
+topoOptions = ["-t0","-t1"]
+\end{code}
+
 Converting an option to the corresponding formula: 
 
 \begin{code}
@@ -127,6 +132,13 @@ option2form "-ktb"      = ktb
 option2form "-antisymm" = antisymm
 \end{code}
 
+
+\begin{code}
+option2TopoMd :: String -> TopoMode
+option2TopoMd "-t0" = TopoT0
+option2TopoMd "-t1" = TopoT1
+\end{code}
+
 Parse the command line arguments. Return of \verb^[]^ indicates error.
 If no error occurs, the return is of the form \verb^[(md,fs,name)]^, 
 where \verb^md^ indicates the mode in which the satisfaction engine 
@@ -134,17 +146,18 @@ gets called, the value of \verb^fs^ lists the frame conditions, and the
 value of \verb^name^ gives the filename. 
 
 \begin{code}
-parseArgs :: [String] -> [(Mode,[Form],String)]
-parseArgs args = parseArgs' args (Extend,[])
+parseArgs :: [String] -> [(Mode,TopoMode,[Form],String)]
+parseArgs args = parseArgs' args (Extend,NoTopo,[])
 
-parseArgs' :: [String] -> (Mode,[Form]) -> [(Mode,[Form],String)]
-parseArgs' [] (md,flist) = []
-parseArgs' [name] (md,flist) = if (head name == '-') then [] 
-                               else [(md,flist,name)]
-parseArgs' (arg:args) (md,flist) 
+parseArgs' :: [String] -> (Mode,TopoMode,[Form]) -> [(Mode,TopoMode,[Form],String)]
+parseArgs' [] (md,topoMd,flist) = []
+parseArgs' [name] (md,topoMd,flist) = if (head name == '-') then [] 
+                                         else [(md,topoMd,flist,name)]
+parseArgs' (arg:args) (md,topoMd,flist) 
   | arg == "--help"       = []
-  | arg == "--min"        = parseArgs' args (Try,flist)
-  | elem arg frameOptions = parseArgs' args (md,((option2form arg):flist))
+  | arg == "--min"        = parseArgs' args (Try,topoMd,flist)
+  | elem arg frameOptions = parseArgs' args (md,topoMd,((option2form arg):flist))
+  | elem arg topoOptions  = parseArgs' args (md,(option2TopoMd arg),(s4:flist))  -- add topological mode and force S4
   | otherwise             = []
 \end{code}
 
@@ -165,10 +178,14 @@ main = do {
 	   args <- getArgs;
 	   if null args then showInfo
            else if parseArgs args == [] then showHelp
-           else let [(md,fs,name)] = parseArgs args in 
+           else let [(md,topoMd,fs,name)] = parseArgs args in 
                      do {
                           fstring <- readFile name; 
-                          let { form = str2form fstring;  };
+                          let { form_ = str2form fstring;  };
+                          let { form = case topoMd of
+                                      TopoT0 -> convertT0 form_
+                                      TopoT1 -> convertT1 form_
+                                      NoTopo -> form_ };
                           putStr ("Formula: " ++ show form ++ "\n");
                           timeout treshold 
                            (genSat md fs form)           -- call to prover

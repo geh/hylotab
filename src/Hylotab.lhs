@@ -167,6 +167,8 @@ import List
 import Form
 import HylotabLex
 import HylotabParse
+
+import Data.List(delete)
 \end{code}
 
 Tableau nodes have indices to point at the next available fresh nominal 
@@ -1374,6 +1376,40 @@ ktb       = str2form "D x (<>x & []<>x)"
 antisymm  = str2form "D x [] Dx1 [] (x -> x1)"
 \end{code}
 
+
+
+\begin{code}
+-- WARNING works only on formulas whose relation is only the 0 relation
+
+convertT0 :: Form -> Form
+convertT0 f =
+ if (not $ null ns)
+  then Conj
+        (f:(map (\(n1,n2) -> Impl (At n1 (Nom n2)) (Disj [At n1 (Box 0 (Neg (Nom n2))), At n2 (Box 0 (Neg (Nom n1)))]) ) nomCouples))
+  else f
+ where ns = nomsInForm f
+       nomCouples = pairs ns
+
+pairs :: [a] -> [(a,a)]
+pairs (hd:tl) = (pairs_ hd tl) ++ (pairs tl)
+pairs [] = []
+
+pairs_ :: a -> [a] -> [(a,a)]
+pairs_ el as = map (\el2 -> (el,el2)) as
+
+convertT1 :: Form -> Form
+-- take all nominals, add A(<>i -> i) for all nominal i
+convertT1 f =
+ if (not $ null ns)
+   then Conj
+        [f,
+         A $ Conj $ map (\nominal -> (Impl (Dia 0 (Nom nominal)) (Nom nominal))) ns]
+   else f
+     where ns = nomsInForm f
+\end{code}
+
+
+
 \section{Generic Satisfiability Checking}
 
 Distinguish between two modes of satisfiability checking: 
@@ -1387,6 +1423,8 @@ data Mode = Extend | Try deriving Eq
 instance Show Mode where 
         show(Extend) = "E"
         show(Try)    = "T"
+
+data TopoMode = TopoT0 | TopoT1 | NoTopo deriving Eq
 \end{code}
 
 If $\psi$ defines a frame property, then any model $\M$ satisfying $A
