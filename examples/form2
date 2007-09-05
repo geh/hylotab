@@ -1,3 +1,0 @@
-{ unsatisfiable }
-
-(@x<>[~]-x v @x<~>[]-x)

@@ -1,3 +1,0 @@
-{ unsatisfiable }
-
-conj (<>p, <>-p, [](p1 -> c), []p1)
