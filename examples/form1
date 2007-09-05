@@ -1,0 +1,3 @@
+{ unsatisfiable }
+
+conj (<> (c & p), <>(c & p1), [] (-p v -p1))

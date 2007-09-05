@@ -1,0 +1,7 @@
+{ unsatisfiable }
+
+conj ( 
+       down x [][]<~>x,  { transitive }
+       down x [][]-x,    { asymmetric }
+       down x <>x        { reflexive  }
+     )

@@ -1,0 +1,3 @@
+{ unsatisfiable }
+
+(down x []<>x & -(<>[]p -> p))
