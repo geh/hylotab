@@ -57,6 +57,8 @@ lexer (':':cs) = TokenAt1: lexer cs
 lexer ('@':cs) = TokenAt2: lexer cs 
 lexer ('D':cs) = TokenBnd: lexer cs 
 lexer ('d':'o':'w':'n':cs) = TokenBnd: lexer cs 
+lexer ('b':'e':'g':'i':'n':cs) = lexer cs -- hgen
+lexer ('e':'n':'d':cs) = lexer cs         -- compatibility
 lexer ('{':cs) = lexComment cs 0
 lexer (c:cs) 
       | isSpace c = lexer cs
@@ -142,6 +144,10 @@ lexName cs =
       ('C':name,rest) -> TokenCst  name : lexer rest
       ("c",rest)      -> TokenCst "0"   : lexer rest
       ('c':name,rest) -> TokenCst  name : lexer rest
+      ("N",rest)      -> TokenCst  "0"  : lexer rest --
+      ('N':name,rest) -> TokenCst  name : lexer rest -- hgen
+      ("n",rest)      -> TokenCst "0"   : lexer rest -- compatibility
+      ('n':name,rest) -> TokenCst  name : lexer rest --
       ("X",rest)      -> TokenVar "0"   : lexer rest
       ('X':name,rest) -> TokenVar  name : lexer rest
       ("x",rest)      -> TokenVar "0"   : lexer rest
