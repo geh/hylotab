@@ -11,4 +11,4 @@ Executable:          hylotab
 Main-is:             Main.lhs
 other-modules:       HylotabParse
 hs-source-dirs:      src
-ghc-options:         -Wall
+ghc-options:         -O2 -Wall
