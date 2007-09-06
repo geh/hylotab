@@ -13,6 +13,7 @@ import Control.Exception
 import Control.Concurrent
 import Data.Dynamic
 import Data.Unique
+import Char(isDigit)
 \end{code}
 
 The imports \verb^Exception^, \verb^Concurrent^, 
@@ -74,12 +75,14 @@ Help on usage:
 \begin{code}
 showHelp :: IO ()
 showHelp = putStrLn ("Usage: \n" ++
- "  hylotab [SATOPTION] [FRAMEOPTION] ... FILE\n\n" ++
+ "  hylotab [SATOPTION] [FRAMEOPTION] [-t TIMEOUT]... FILE\n\n" ++
+ "  -t TIMEOUT : timeout in seconds. Default : 100\n" ++
  "  satoption   : --help (print this help information)\n" ++
  "                --min  (search for minimal models)\n" ++
  "  frameoptions: -trans -k4 -intrans -refl -kt -irrefl -symm\n" ++
  "                -kb -asymm -s4 -kt4 -s5 -serial -kd -euclid\n" ++
- "                -k5 -kdb -kd4 -kd5 -k45 -kd45 -kb4 -ktb -antisymm\n\n" ++
+ "                -k5 -kdb -kd4 -kd5 -k45 -kd45 -kb4 -ktb -antisymm\n" ++
+ "  topological axioms: -t0 -t1\n\n" ++
  "  Examples of use:\n\n" ++
  "  hylotab -s4 form1           (satisfy form1 in s4 model)\n" ++
  "  hylotab -refl -trans form1  (idem) \n" ++
@@ -146,27 +149,28 @@ gets called, the value of \verb^fs^ lists the frame conditions, and the
 value of \verb^name^ gives the filename. 
 
 \begin{code}
-parseArgs :: [String] -> [(Mode,TopoMode,[Form],String)]
-parseArgs args = parseArgs' args (Extend,NoTopo,[])
+parseArgs :: [String] -> [(Mode,TopoMode,Integer,[Form],String)]
+-- mode , topological mode, timeout, axiom formulas, input file
+parseArgs args = parseArgs' args (Extend,NoTopo,100,[])
 
-parseArgs' :: [String] -> (Mode,TopoMode,[Form]) -> [(Mode,TopoMode,[Form],String)]
-parseArgs' [] (md,topoMd,flist) = []
-parseArgs' [name] (md,topoMd,flist) = if (head name == '-') then [] 
-                                         else [(md,topoMd,flist,name)]
-parseArgs' (arg:args) (md,topoMd,flist) 
+parseArgs' :: [String] -> (Mode,TopoMode,Integer,[Form]) -> [(Mode,TopoMode,Integer,[Form],String)]
+parseArgs' [] _ = []
+parseArgs' [name] (md,topoMd,t,flist) = if (head name == '-') then [] 
+                                           else [(md,topoMd,t,flist,name)]
+
+
+parseArgs' (arg:arg2:args) (md,topoMd,t,flist) 
+  | arg == "-t" && (all isDigit arg2)      = parseArgs' args (md,topoMd,read arg2::Integer,flist)
+
+
+parseArgs' (arg:args) (md,topoMd,t,flist) 
   | arg == "--help"       = []
-  | arg == "--min"        = parseArgs' args (Try,topoMd,flist)
-  | elem arg frameOptions = parseArgs' args (md,topoMd,((option2form arg):flist))
-  | elem arg topoOptions  = parseArgs' args (md,(option2TopoMd arg),(s4:flist))  -- add topological mode and force S4
+  | arg == "--min"        = parseArgs' args (Try,topoMd,t,flist)
+  | elem arg frameOptions = parseArgs' args (md,topoMd,t,((option2form arg):flist))
+  | elem arg topoOptions  = parseArgs' args (md,(option2TopoMd arg),t,(s4:flist))  -- add topological mode and force S4
   | otherwise             = []
 \end{code}
 
-Set a treshold for the number of seconds that the prover should run. 
-
-\begin{code}
-treshold :: Integer
-treshold = 100
-\end{code}
 
 The function \verb^main^ parses the command line and, if all goes well, 
 calls the generic satisfaction function in the appropriate way for the 
@@ -178,7 +182,7 @@ main = do {
 	   args <- getArgs;
 	   if null args then showInfo
            else if parseArgs args == [] then showHelp
-           else let [(md,topoMd,fs,name)] = parseArgs args in 
+           else let [(md,topoMd,timeoutValue,fs,name)] = parseArgs args in 
                      do {
                           fstring <- readFile name; 
                           let { form_ = str2form fstring;  };
@@ -187,7 +191,7 @@ main = do {
                                       TopoT1 -> convertT1 form_
                                       NoTopo -> form_ };
                           putStr ("Formula: " ++ show form ++ "\n");
-                          timeout treshold 
+                          timeout timeoutValue
                            (genSat md fs form)           -- call to prover
                            (putStr "Timeout reached.\n") -- exit by timeout
                         }
