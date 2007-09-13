@@ -1,7 +1,7 @@
 Name:                hylotab
 Version:             1.0-unofficial
 Description:         Tableau based theorem prover for hybrid logics
-License:             AllRightsReserved
+License:             GPL
 Author:              Jan van Eijck , Guillaume Hoffmann
 Maintainer:          guillaume.hoffmann@loria.fr
 Build-Depends:       base, haskell98
