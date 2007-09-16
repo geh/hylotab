@@ -250,4 +250,3 @@ nf fm = map compress (nnf fm)
 \end{code}
 
 
-

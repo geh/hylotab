@@ -1385,7 +1385,7 @@ convertT0 :: Form -> Form
 convertT0 f =
  if (not $ null ns)
   then Conj
-        (f:(map (\(n1,n2) -> Impl (At n1 (Nom n2)) (Disj [At n1 (Box 0 (Neg (Nom n2))), At n2 (Box 0 (Neg (Nom n1)))]) ) nomCouples))
+        (f:(map (\(n1,n2) -> Impl (At n1 (Neg (Nom n2))) (Disj [At n1 (Box 0 (Neg (Nom n2))), At n2 (Box 0 (Neg (Nom n1)))]) ) nomCouples))
   else f
  where ns = nomsInForm f
        nomCouples = pairs ns
