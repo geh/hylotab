@@ -20,7 +20,8 @@ data Token =
     TokenA           | TokenE           |
     TokenBox String  | TokenDia String  |
     TokenCbox String | TokenCdia String | TokenComma       |
-    TokenBnd         | TokenOB          | TokenCB      
+    TokenBnd         | TokenOB          | TokenCB          |
+    TokenSC
                                                   deriving Show
 \end{code}
 
@@ -59,6 +60,7 @@ lexer ('D':cs) = TokenBnd: lexer cs
 lexer ('d':'o':'w':'n':cs) = TokenBnd: lexer cs 
 lexer ('b':'e':'g':'i':'n':cs) = lexer cs -- hgen
 lexer ('e':'n':'d':cs) = lexer cs         -- compatibility
+lexer (';':cs) = TokenSC: lexer cs
 lexer ('{':cs) = lexComment cs 0
 lexer (c:cs) 
       | isSpace c = lexer cs

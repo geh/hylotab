@@ -37,11 +37,16 @@ import Form
              ')'             { TokenCB }
              ','             { TokenComma }
              '.'             { TokenDot }
+             ';'             { TokenSC }
+
+
+%left ';'
 %right impl
 %right dimp
 %left or
 %left and
-%left box cbox dia cdia neg
+%left box cbox dia cdia neg a e
+%right at1
 %%
 
 Form : 
@@ -59,8 +64,9 @@ Form :
      | '(' Form dimp Form ')'   { Conj [Impl $2 $4,Impl $4 $2]  }
      | '(' Form impl Form ')'   { Impl $2 $4 } 
      | neg Form                 { Neg $2 } 
-     | '(' Form and Form ')'    { Conj (flattenConj [$2,$4])  }
-     | '(' Form or Form ')'     { Disj (flattenDisj [$2,$4])  }
+     | Form and Form            { Conj (flattenConj [$1,$3]) }
+     | Form ';' Form            { Conj (flattenConj [$1,$3]) } 
+     | Form or Form             { Disj (flattenDisj [$1,$3]) }
      | cst at1 Form             { At (C (read $1)) $3 } 
      | var at1 Form             { At (V (read $1)) $3 } 
      | at2 cst Form             { At (C (read $2)) $3 } 
