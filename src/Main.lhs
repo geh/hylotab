@@ -78,7 +78,7 @@ Help on usage:
 showHelp :: IO ()
 showHelp = putStrLn ("Usage: \n" ++
  "  hylotab [SATOPTION] [FRAMEOPTION] [-t TIMEOUT]... FILE\n\n" ++
- "  -t TIMEOUT : timeout in seconds. Default : 100\n" ++
+ "  -t TIMEOUT : timeout in seconds. Default : none\n" ++
  "  satoption   : --help (print this help information)\n" ++
  "                --min  (search for minimal models)\n" ++
  "  frameoptions: -trans -k4 -intrans -refl -kt -irrefl -symm\n" ++
@@ -155,7 +155,7 @@ value of \verb^name^ gives the filename.
 \begin{code}
 parseArgs :: [String] -> [(Mode,TopoMode,Integer,[Form],String)]
 -- mode , topological mode, timeout, axiom formulas, input file
-parseArgs args = parseArgs' args (Extend,NoTopo,100,[])
+parseArgs args = parseArgs' args (Extend,NoTopo,0,[])
 
 parseArgs' :: [String] -> (Mode,TopoMode,Integer,[Form]) -> [(Mode,TopoMode,Integer,[Form],String)]
 parseArgs' [] _ = []
@@ -195,9 +195,13 @@ main = do {
                                       TopoT1 -> convertT1 form_
                                       NoTopo -> form_ };
                           putStr ("Formula: " ++ show form ++ "\n");
-                          timeout timeoutValue
-                           (genSat md fs form)           -- call to prover
-                           (putStr "Timeout reached.\n") -- exit by timeout
+
+
+                          if (not (timeoutValue == 0))
+                           then timeout timeoutValue
+                                        (genSat md fs form)
+                                        (putStr "Timeout reached.\n")
+                           else (genSat md fs form)
                         }
           }
 \end{code}
