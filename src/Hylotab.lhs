@@ -168,7 +168,6 @@ import Form
 import HylotabLex
 import HylotabParse
 
-import Data.List(delete)
 \end{code}
 
 Tableau nodes have indices to point at the next available fresh nominal 
@@ -204,18 +203,18 @@ nomsInForm :: Form -> [Nom]
 nomsInForm (Bool _)       = []
 nomsInForm (Prop _)       = []
 nomsInForm (Nom nom)      = [nom]
-nomsInForm (Neg form)     = nomsInForm form
-nomsInForm (Conj forms)   = nomsInForms forms
-nomsInForm (Disj forms)   = nomsInForms forms
+nomsInForm (Neg f)        = nomsInForm f
+nomsInForm (Conj fs)      = nomsInForms fs
+nomsInForm (Disj fs)      = nomsInForms fs
 nomsInForm (Impl f1 f2)   = nomsInForms [f1,f2]
-nomsInForm (A form)       = nomsInForm form
-nomsInForm (E form)       = nomsInForm form
-nomsInForm (Box _ form)   = nomsInForm form
-nomsInForm (Dia _ form)   = nomsInForm form
-nomsInForm (Cbox _ form)  = nomsInForm form
-nomsInForm (Cdia _ form)  = nomsInForm form
-nomsInForm (At nom form)  = add nom (nomsInForm form) 
-nomsInForm (Down id form) = filter (/= (V id)) (nomsInForm form)
+nomsInForm (A f)          = nomsInForm f
+nomsInForm (E f)          = nomsInForm f
+nomsInForm (Box _ f)      = nomsInForm f
+nomsInForm (Dia _ f)      = nomsInForm f
+nomsInForm (Cbox _ f)     = nomsInForm f
+nomsInForm (Cdia _ f)     = nomsInForm f
+nomsInForm (At nom f)     = add nom (nomsInForm f)
+nomsInForm (Down x f)     = filter (/= (V x)) (nomsInForm f)
 
 nomsInForms :: [Form] -> [Nom]
 nomsInForms = nub . concat. map nomsInForm 
@@ -278,8 +277,8 @@ $\downarrow v . F$ are {\em bound}.
 
 \begin{code} 
 appF :: Subst -> Form -> Form 
-appF b (Bool tv)       = (Bool tv)
-appF b (Prop p)        = (Prop p) 
+appF _ (Bool tv)       = (Bool tv)
+appF _ (Prop p)        = (Prop p) 
 appF b (Nom nom)       = (Nom (appNom b nom))
 appF b (Neg f)         = Neg (appF b f)
 appF b (Conj fs)       = Conj (appFs b fs)
@@ -339,16 +338,17 @@ A node of a tableau consists of:
 \end{enumerate}
 
 \begin{code}
-data Node  = Nd Index 
-                Domain
-                [(Nom,Nom)] 
-                [(Nom,Rel,Nom)] 
-                [Form] 
-                [(Nom,Rel,Form)] 
-                [(Nom,Rel,Form)] 
-                [(Nom,Prop)] 
-                [(Nom,Prop)] 
-                [Form] 
+data Node = Nd {   idx :: Index,
+                   dom :: Domain,
+                  neqs :: [(Nom,Nom)],
+                  accs :: [(Nom,Rel,Nom)],
+                   ufs :: [Form],
+                 boxes :: [(Nom,Rel,Form)],
+                cboxes :: [(Nom,Rel,Form)],
+                   pos :: [(Nom,Prop)],
+                   neg :: [(Nom,Prop)],
+                 forms :: [Form]
+               }
               deriving (Eq,Show)
 \end{code}
 
@@ -447,7 +447,7 @@ isAcc _                             = False
 isCacc (Cdia _ (Nom _))             = True
 isCacc (Neg (Cbox _ (Neg (Nom _)))) = True
 isCacc _                            = False
-dneg (Neg (Neg f))                  = True
+dneg (Neg (Neg _))                  = True
 dneg _                              = False 
 \end{code}
 
@@ -457,6 +457,7 @@ Function for getting the value of a Boolean constant from a formula:
 getBool :: Form -> Bool
 getBool (Bool b)       = b
 getBool (Neg (Bool b)) = not b
+getBool _              = error "getBool"
 \end{code}
 
 Function for converting a literal (a propositional atom or a negation
@@ -466,7 +467,8 @@ $n$ and the name of the atom.
 \begin{code}
 nf2np :: Nom -> Form -> (Nom,Prop)
 nf2np nom (Prop name)       = (nom,name)
-nf2np nom (Neg (Prop name)) = (nom,name) 
+nf2np nom (Neg (Prop name)) = (nom,name)
+nf2np _ _                   = error "nf2np"
 \end{code}
 
 Function for converting a nominal $m$ or negated nominal $\neg m$, at a 
@@ -476,6 +478,7 @@ nominal $n$, to the pair $(n,m)$.
 nf2nn :: Nom -> Form -> (Nom,Nom)
 nf2nn n (Nom m)       = (n,m)
 nf2nn n (Neg (Nom m)) = (n,m) 
+nf2nn _ _             = error "nf2nn"
 \end{code}
 
 Function for getting the nominal out of a nominal formula, a negated 
@@ -491,6 +494,7 @@ getNom (Dia _ (Nom nom))              = nom
 getNom (Neg (Box _ (Neg (Nom nom))))  = nom
 getNom (Cdia _ (Nom nom))             = nom
 getNom (Neg (Cbox _ (Neg (Nom nom)))) = nom
+getNom _                              = error "getNom"
 \end{code} 
 
 Function for getting the relation and the target nominal out of a 
@@ -506,6 +510,7 @@ getRel (Cdia rel _)       = rel
 getRel (Cbox rel _)       = rel
 getRel (Neg (Cdia rel _)) = rel
 getRel (Neg (Cbox rel _)) = rel
+getRel _                  = error "getRel"
 \end{code} 
 
 The components of a (non-literal) formula are given by: 
@@ -531,10 +536,11 @@ components (Dia _ f)          = [f]
 components (Neg (Dia _ f))    = [Neg f]
 components (Cdia _ f)         = [f]
 components (Neg (Cdia _ f))   = [Neg f]
-components (Down x f)         = [f]
-components (Neg (Down x f))   = [Neg f]
-components (At nom f)         = [f] 
-components (Neg (At nom f))   = [Neg f] 
+components (Down _ f)         = [f]
+components (Neg (Down _ f))   = [Neg f]
+components (At _ f)           = [f] 
+components (Neg (At _ f))     = [Neg f]
+components _                  = error "components"
 \end{code}
 
 Located components of a (non-literal) formula: 
@@ -550,14 +556,16 @@ For label formulas, the following function returns the label:
 getLabel :: Form -> Nom 
 getLabel (At nom _)       = nom
 getLabel (Neg (At nom _)) = nom
+getLabel _                = error "getLabel"
 \end{code}
 
 For binder formulas, the following function returns the binder: 
 
 \begin{code}
 binder :: Form -> Id 
-binder (Down x f)       = x 
-binder (Neg (Down x f)) = x 
+binder (Down x _)       = x 
+binder (Neg (Down x _)) = x 
+binder _                = error "binder"
 \end{code}
 
 Check a list of formulas for nominal contradiction. 
@@ -581,12 +589,12 @@ $[]$.
 
 \begin{code}
 check :: Node -> [Node]
-check nd@(Nd i dom neqs accs ufs boxes cboxes pos neg fs) = 
-  if (checkNN neqs) 
-     && (checkPN pos neg) 
-     && (checkNom fs)
---   && (checkFs fs) 
-  then [nd] else []
+check node =
+  if (checkNN (neqs node)) 
+     && (checkPN (pos node) (neg node)) 
+     && (checkNom (forms node))
+--   && (checkFs (forms node))
+  then [node] else []
   where checkNN           = all (\(m,n) -> m /= n)     
         checkPN poss negs = (intersect poss negs) == []
 \end{code}
@@ -595,8 +603,8 @@ Sometimes we just have to check the final component of a node:
 
 \begin{code}
 checkNdNom :: Node -> [Node]
-checkNdNom nd@(Nd i dom neqs accs ufs boxes cboxes pos neg fs) = 
-  if (checkNom fs) then [nd] else []
+checkNdNom node =
+  if (checkNom (forms node)) then [node] else []
 \end{code}
 
 
@@ -626,17 +634,16 @@ If the function is called for a node $N$ with an empty pending formula
 list, there is nothing left to do, so we return $[N]$.
 
 \begin{code}
-step (Nd i dom neqs accs ufs boxes cboxes pos neg []) = 
-     check (Nd i dom neqs accs ufs boxes cboxes pos neg [])
+step node | null (forms node) = check node
 \end{code}
 
 If the list of pending formulas starts with a Boolean constant, then 
 remove it if it is the constant \verb^True^, otherwise close the node: 
 
 \begin{code}
-step (Nd i dom neqs accs ufs boxes cboxes pos neg ((At nom f):fs))
+step node 
   | isBool f = if getBool f 
-               then [Nd i dom neqs accs ufs boxes cboxes pos neg fs]
+               then [node{forms=fs}]
                else []
 \end{code}
 
@@ -647,16 +654,17 @@ the appropriate list.
 \begin{code}
   | plit  f = let 
                 ni   = nf2np nom f 
-                pos' = add ni pos 
+                pos' = add ni (pos node)
               in 
-    if elem ni neg then [] 
-    else [Nd i dom neqs accs ufs boxes cboxes pos' neg fs]
+    if elem ni (neg node) then [] 
+    else [node{forms=fs, pos=pos'}]
+
   | nlit  f = let 
                 ni   = nf2np nom f  
-                neg' = add ni neg 
+                neg' = add ni (neg node)
               in 
-    if elem ni pos then [] 
-    else [Nd i dom neqs accs ufs boxes cboxes pos neg' fs]
+    if elem ni (pos node) then [] 
+    else [node{forms=fs, neg=neg'}]
 \end{code}
 
 The list of pending formulas starts with a nominal. In this case we
@@ -688,25 +696,26 @@ node.
 \end{itemize}
 
 \begin{code}
-  | isNom f = if getNom f == nom then 
-    [Nd i dom neqs accs ufs boxes cboxes pos neg fs] 
-        else 
+  | isNom f =
+    if getNom f == nom
+     then [node{forms=fs}]
+     else 
           let 
-            k         = getNom f 
-            m         = min k nom
-            n         = max k nom
-            dom'      = nub (appDomain (n,m) dom)
-            neqs'     = nub (appNNs (n,m) neqs)
-            accs'     = nub (appNRNs (n,m) accs)
-            ufs'      = nub (appFs (n,m) ufs) 
-            boxes'    = nub (appNRFs (n,m) boxes)
-            newboxes  = boxes' \\ boxes
-            cboxes'   = nub (appNRFs (n,m) cboxes)
-            newcboxes = cboxes' \\ cboxes
-            pos'      = nub (appNPs (n,m) pos)
-            neg'      = nub (appNPs (n,m) neg)
-            fs'       = nub (appFs  (n,m) fs) 
-            newaccs   = accs' \\ accs
+            k_        = getNom f 
+            m         = min k_ nom
+            n         = max k_ nom
+            dom'      = nub $ appDomain (n,m) (dom node)
+            neqs'     = nub $ appNNs (n,m) (neqs node)
+            accs'     = nub $ appNRNs (n,m) (accs node)
+            ufs'      = nub $ appFs (n,m) (ufs node)
+            boxes'    = nub $ appNRFs (n,m) (boxes node)
+            newboxes  = boxes' \\ (boxes node)
+            cboxes'   = nub $ appNRFs (n,m) (cboxes node)
+            newcboxes = cboxes' \\ (cboxes node)
+            pos'      = nub $ appNPs (n,m) (pos node)
+            neg'      = nub $ appNPs (n,m) (neg node)
+            forms'    = nub $ appFs  (n,m) (forms node)
+            newaccs   = accs' \\ (accs node)
             us        = [ At m g | g <- ufs'          ]
             bs1       = [ At l g | (k,r,l)   <- newaccs, 
                                    (k',r',g) <- boxes',
@@ -720,9 +729,17 @@ node.
             cs2       = [ At k g | (k,r,l)   <- accs', 
                                    (l',r',g) <- newcboxes,
                                     l == l', r == r'   ]
-            newfs     = nub (fs' ++ us ++ bs1 ++ bs2 ++ cs1 ++ cs2)
+            newforms  = nub $ forms' ++ us ++ bs1 ++ bs2 ++ cs1 ++ cs2
          in
-    check (Nd i dom' neqs' accs' ufs' boxes' cboxes' pos' neg' newfs) 
+     check node{dom = dom',
+                neqs = neqs',
+                accs = accs',
+                ufs = ufs',
+                boxes = boxes',
+                cboxes = cboxes',
+                pos = pos',
+                neg = neg',
+                forms = newforms}
 \end{code}
 
 The list of pending formulas starts with a negated nominal: check for
@@ -730,14 +747,17 @@ closure. If the node does not close, add a new inequality $m \NEQ n$
 to the inequality list of the node.
 
 \begin{code}  
-  | ngNom f = if (getNom f) == nom then [] else 
+  | ngNom f =
+      if (getNom f) == nom
+       then []
+       else 
           let 
             k = getNom f
             m = min k nom
             n = max k nom
-            neqs' = add (m,n) neqs
-          in 
-    [Nd i dom neqs' accs ufs boxes cboxes pos neg fs]
+            neqs' = add (m,n) (neqs node)
+          in
+         [node{neqs = neqs', forms = fs}]
 \end{code}
 
 The list of pending formulas starts with an access formula $@ k
@@ -762,17 +782,21 @@ and append these lists to the list of pending formulas.
   | isAcc f = 
           let 
             (r,n) = (getRel f, getNom f)
-            accs' = add (nom,r,n) accs
-            dom'  = add n dom
-            fs'   = if elem (nom,r,n) accs then fs 
-                    else nub (fs ++ us ++ bs ++ cs)
-            us    = [ At n g   | g <- ufs             ]
-            bs    = [ At n g   | (m,s,g) <- boxes,
-                                  m == nom, s == r    ]
-            cs    = [ At nom g | (m,s,g) <- cboxes,
-                                  m == n, s == r      ]
+            accs' = add (nom,r,n) (accs node)
+            dom'  = add n (dom node)
+            fs'   = if elem (nom,r,n) (accs node)
+                     then fs 
+                     else nub $ fs ++ us ++ bs ++ cs
+            us    = [ At n g   | g <- (ufs node)         ]
+            bs    = [ At n g   | (m,s,g) <- (boxes node),
+                                  m == nom, s == r       ]
+            cs    = [ At nom g | (m,s,g) <- (cboxes node),
+                                  m == n, s == r         ]
           in 
-    checkNdNom (Nd i dom' neqs accs' ufs boxes cboxes pos neg fs')
+    checkNdNom node{dom = dom',
+                    accs = accs',
+                    forms = fs'
+                   }
 \end{code}
 
 The list of pending  formulas starts with a converse access formula $@ k
@@ -798,28 +822,32 @@ node, and append these lists to the list of pending formulas.
   | isCacc f = 
            let 
              (r,n) = (getRel f, getNom f)
-             accs' = add (n,r,nom) accs
-             dom'  = add n dom
-             fs'   = if elem (n,r,nom) accs then fs else 
-                     nub (fs ++ us ++ bs ++ cs)
-             us    = [ At n g     | g <- ufs           ]
-             bs    = [ At nom g   | (m,s,g) <- boxes,
-                                     m == n, s == r    ]
-             cs    = [ At n g     | (m,s,g) <- cboxes,
-                                     m == nom, s == r  ]
+             accs' = add (n,r,nom) (accs node)
+             dom'  = add n (dom node)
+             fs'   = if elem (n,r,nom) (accs node)
+                      then fs
+                      else nub $ fs ++ us ++ bs ++ cs
+             us    = [ At n g     | g <- (ufs node)          ]
+             bs    = [ At nom g   | (m,s,g) <- (boxes node),
+                                     m == n, s == r          ]
+             cs    = [ At n g     | (m,s,g) <- (cboxes node),
+                                     m == nom, s == r        ]
            in 
-    checkNdNom (Nd i dom' neqs accs' ufs boxes cboxes pos neg fs')
+    checkNdNom node{dom = dom',
+                    accs = accs',
+                    forms = fs'
+                   }
 \end{code}
 
 The list of pending formulas starts with a double negation: apply the 
 double negation rule. 
 
 \begin{code}  
-  | dneg  f = let 
+  | dneg  f =  let 
                 [g] = lcomponents nom f
                 fs' = add g fs
-              in 
-    [Nd i dom neqs accs ufs boxes cboxes pos neg fs']
+               in
+              [node{forms=fs'}]
 \end{code}
 
 The list of pending formulas starts with an $\alpha$ formula: 
@@ -827,17 +855,16 @@ add the components $\alpha_i$ to the node.
 
 \begin{code}
   | alpha f = let 
-                fs' = nub ((lcomponents nom f) ++ fs) 
+                fs' = nub $ (lcomponents nom f) ++ fs
               in 
-    [Nd i dom neqs accs ufs boxes cboxes pos neg fs']
+    [node{forms=fs'}]
 \end{code}
    
 The list of pending formulas starts with a $\beta$ formula: 
 split the node and add a component $\beta_i$ to each new branch. 
 
 \begin{code}
-  | beta  f = [ Nd i dom neqs accs ufs boxes cboxes pos neg (f':fs) | 
-                                            f' <- lcomponents nom f  ]
+  | beta  f = [ node{forms=(f':fs)} | f' <- lcomponents nom f ]
 \end{code}
 
 The list of pending formulas starts with an $A$ formula $@ k \phi$.
@@ -847,13 +874,14 @@ $\phi'$ as a universal constraint.
 
 \begin{code}
   | isA   f = let 
-                newfs  = [ At n g | n <- dom, 
+                newfs  = [ At n g | n <- (dom node), 
                                     g <- components f ]
-                fs'    = nub (fs ++ newfs)
+                fs'    = nub $ fs ++ newfs
                 [f']   = components f
-                ufs'   = nub (f':ufs)
+                ufs'   = nub (f':(ufs node))
               in
-    checkNdNom (Nd i dom neqs accs ufs' boxes cboxes pos neg fs')
+    checkNdNom node{ufs = ufs',
+                    forms = fs'}
 \end{code}
 
 The list of pending formulas starts with an $E$ formula $@ k \phi$.
@@ -863,13 +891,13 @@ of pending formulas.
 
 \begin{code}
   | isE   f = let 
-                n      = (N i)
-                dom'   = add n dom
+                n      = N (idx node)
+                dom'   = add n (dom node)
                 ls     = lcomponents n f
-                us     = [ At n g | g <- ufs ]
-                fs'    = nub (fs ++ ls ++ us)
+                us     = [ At n g | g <- (ufs node) ]
+                fs'    = nub $ fs ++ ls ++ us
               in
-    [Nd (succ i) dom' neqs accs ufs boxes cboxes pos neg fs']
+    [node{idx=(succ $ idx node), dom=dom', forms=fs'}]
 \end{code}
 
 The list of pending formulas starts with a $\Ibox{i}$ formula $@k \phi$.
@@ -884,13 +912,14 @@ constraint. Actually, for convenience, we store $(k,i,\phi')$.
 \begin{code}
   | box   f = let 
                 r      = getRel f
-                newfs  = [ At n g | (m,s,n) <- accs, 
-                                     g      <- components f, 
+                newfs  = [ At n g | (m,s,n) <- (accs node),
+                                     g      <- components f,
                                      m == nom, s == r           ]
-                fs'    = nub (fs ++ newfs) 
-                boxes' = nub ([(nom,r,g) | g <- components f] ++ boxes) 
+                fs'    = nub $ fs ++ newfs
+                boxes' = nub $
+                          [(nom,r,g) | g <- components f] ++ (boxes node)
               in
-    checkNdNom (Nd i dom neqs accs ufs boxes' cboxes pos neg fs')
+    checkNdNom node{boxes=boxes',forms=fs'}
 \end{code}
 
 The list of pending formulas starts with a $\Icbox{i}$ formula 
@@ -906,13 +935,14 @@ constraint.  Actually, for convenience we store $(k,i,\phi')$.
 \begin{code}
   | cbox  f = let 
                 r       = getRel f
-                newfs   = [ At n g | (n,s,m) <- accs, 
+                newfs   = [ At n g | (n,s,m) <- (accs node),
                                       g      <- components f, 
                                       m == nom, s == r           ]
-                fs'     = nub (fs ++ newfs) 
-                cboxes' = nub ([(nom,r,g) | g <- components f] ++ cboxes) 
+                fs'     = nub $ fs ++ newfs
+                cboxes' = nub $
+                           [(nom,r,g) | g <- components f] ++ (cboxes node)
               in
-    checkNdNom (Nd i dom neqs accs ufs boxes cboxes' pos neg fs')
+    checkNdNom node{cboxes=cboxes', forms=fs'}
 \end{code}
 
 The list of pending formulas starts with a $\Diamond$ formula: use the
@@ -926,17 +956,17 @@ box constraints on $k$, and append them to the list of pending formulas.
 \begin{code}
   | diamond f = 
              let 
-               n     = (N i)
+               n     = N (idx node)
                r     = getRel f
-               accs' = (nom,r,n):accs
-               dom'  = add n dom
+               accs' = (nom,r,n):(accs node)
+               dom'  = add n (dom node)
                ls    = lcomponents n f
-               us    = [ At n g   | g <- ufs        ]
-               bs    = [ At n g | (m,s,g) <- boxes,
+               us    = [ At n g   | g <- (ufs node)  ]
+               bs    = [ At n g | (m,s,g) <- (boxes node),
                                    m == nom, s == r  ]
-               fs'   = nub (fs ++ ls ++ us ++ bs) 
+               fs'   = nub $ fs ++ ls ++ us ++ bs
              in
-    [Nd (succ i) dom' neqs accs' ufs boxes cboxes pos neg fs']
+    [node{idx=(succ $ idx node), dom=dom', accs=accs', forms=fs'}]
 \end{code}
 
 The list of pending formulas starts with a $\Cdia$
@@ -950,17 +980,17 @@ formulas.
 \begin{code}
   | cdiamond f = 
              let 
-               n      = (N i)
+               n      = N (idx node)
                r      = getRel f
-               accs'  = (n,r,nom):accs
-               dom'   = add n dom
+               accs'  = (n,r,nom):(accs node)
+               dom'   = add n (dom node)
                ls     = lcomponents n f
-               us     = [ At n g | g <- ufs           ]
-               cs     = [ At n g | (m,s,g) <- cboxes,
+               us     = [ At n g | g <- (ufs node)     ]
+               cs     = [ At n g | (m,s,g) <- (cboxes node),
                                     m == nom, s == r  ]
-               fs'    = nub (fs ++ ls ++ us ++ cs) 
+               fs'    = nub $ fs ++ ls ++ us ++ cs
               in
-    [Nd (succ i) dom' neqs accs' ufs boxes cboxes pos neg fs']
+    [node{idx=(succ $ idx node), dom=dom', accs=accs', forms=fs'}]
 \end{code}
 
 The list of pending formulas starts with an $@$ formula $@k @n \phi$
@@ -973,7 +1003,7 @@ list of pending formulas.
                 n    = getLabel f
                 [f'] = lcomponents n f
               in
-    [Nd i dom neqs accs ufs boxes cboxes pos neg fs'] 
+    [node{forms=fs'}] 
 \end{code}
 
 The list of pending formulas starts with a $\downarrow$ formula: add
@@ -987,7 +1017,10 @@ substitution.
                 f'  = At nom (appF ((V x),nom) g)
                 fs' = add f' fs 
               in 
-    [Nd i dom neqs accs ufs boxes cboxes pos neg fs']
+    [node{forms=fs'}]
+ where ((At nom f):fs) = forms node
+
+step _ = error "step"
 \end{code}
   
 These are all the possible cases, so this ends the treatment of 
@@ -998,8 +1031,8 @@ formulas is empty.
 
 \begin{code}
 complete :: Node -> Bool 
-complete (Nd i dom neqs accs ufs boxes cboxes pos neg []) = True
-complete  _                                               = False
+complete node | null $ forms node = True
+complete  _                       = False
 \end{code}  
 
 A tableau is complete if consists of complete nodes: 
@@ -1043,12 +1076,13 @@ Tableau development for a given number of steps. Result of
 
 \begin{code}
 develop :: Int -> Tableau -> [Tableau] 
-develop n t = expandN n t
+develop = expandN
   where 
     expandN _ []       = [[]]
-    expandN 0 (nd:nds) = if complete nd then [[nd]] else [] 
-    expandN n (nd:nds) = if complete nd then [[nd]] 
-                         else expandN (n-1) (nds ++ newnodes) 
+    expandN 0 (nd:_)   = if complete nd then [[nd]] else [] 
+    expandN n (nd:nds) = if complete nd
+                          then [[nd]] 
+                          else expandN (n-1) (nds ++ newnodes) 
         where newnodes = step nd
 \end{code}
 
@@ -1062,8 +1096,8 @@ invariant. The following functions take care of this:
 
 \begin{code}
 noAccTo, noAccFrom :: [(Nom,Rel,Nom)] -> Nom -> Rel -> Bool
-noAccTo   accs m r = null [ (k,r,m) | (k,r',m') <- accs, r==r', m==m' ]
-noAccFrom accs m r = null [ (m,r,k) | (m',r',k) <- accs, r==r', m==m' ]
+noAccTo   accs_ m r = null [ (k,r,m) | (k,r',m') <- accs_, r==r', m==m' ]
+noAccFrom accs_ m r = null [ (m,r,k) | (m',r',k) <- accs_, r==r', m==m' ]
 \end{code}
 
 Thus, if \verb^noAccTo accs m r^ is true at a node, where \verb^accs^
@@ -1090,8 +1124,7 @@ If the function is called for a node  $N$ with an empty pending formula
 list, again, there is nothing left to do, and we return $[N]$.
  
 \begin{code}
-cautiousStep (Nd i dom neqs accs ufs boxes cboxes pos neg []) = 
-             [Nd i dom neqs accs ufs boxes cboxes pos neg []]
+cautiousStep node | null $ forms node = [node]
 \end{code}
 
 If the list of pending formulas starts with an $E$ formula, we branch
@@ -1102,23 +1135,11 @@ are added, so no box or converse box constraints can be violated. Also,
 no nominals are added, so no universal constraints can be violated. 
 
 \begin{code}
-cautiousStep 
-  nd@(Nd i dom neqs accs ufs boxes cboxes pos neg ((At nom f):fs))
+cautiousStep node 
   | isE   f = 
-  [ Nd i 
-        dom 
-        neqs 
-        accs 
-        ufs 
-        boxes 
-        cboxes 
-        pos 
-        neg 
-        (nub ((lcomponents n f) ++ fs))
-    | n  <- dom  
-   ]
-  ++
-  (step nd)
+    [ node{forms = (nub ((lcomponents n f) ++ fs))} | n <- (dom node)]
+    ++
+    (step node)
 \end{code}
 
 If the list of pending formulas starts with a $\Diamond$ formula, 
@@ -1131,24 +1152,15 @@ gets restored, if necessary.
 \begin{code}
   | diamond f = 
     let r = getRel f in 
-   [ Nd i 
-        dom 
-        neqs 
-        (add (nom,r,n) accs)
-        ufs 
-        boxes 
-        cboxes 
-        pos 
-        neg 
-        (nub ((lcomponents n f) 
-             ++ fs 
-             ++ [ At n g | (m,s,g) <- boxes, 
-                            m == nom, s == r, 
-                            noAccTo accs n r ]))
-     | n  <- dom
-   ]
-  ++
- (step nd) 
+    [ node{accs= (add (nom,r,n) (accs node)),
+           forms= (nub ((lcomponents n f) 
+                   ++ fs 
+                   ++ [ At n g | (m,s,g) <- (boxes node), 
+                                  m == nom, s == r, 
+                                  noAccTo (accs node) n r ]))}
+             | n <- (dom node) ]
+     ++
+    (step node) 
 \end{code}
 
 If the list of pending formulas starts with a $\Cdia$ formula, we
@@ -1159,30 +1171,22 @@ that introduces a fresh nominal.
 \begin{code}
   | cdiamond f = 
     let r = getRel f in 
-  [ Nd i 
-        dom 
-        neqs 
-        (add (n,r,nom) accs)
-        ufs 
-        boxes 
-        cboxes 
-        pos 
-        neg 
-        (nub ((lcomponents n f) 
-             ++ fs 
-             ++ [ At n g | (m,s,g) <- cboxes, 
-                            m == nom, s == r, 
-                            noAccFrom accs n r ]))  
-     | n  <- dom
-   ]
-  ++
-  (step nd) 
+    [ node{accs=(add (n,r,nom) (accs node)),
+           forms= (nub ((lcomponents n f) 
+                    ++ fs 
+                    ++ [ At n g | (m,s,g) <- (cboxes node), 
+                                  m == nom, s == r, 
+                                  noAccFrom (accs node) n r ])) }
+     | n  <- (dom node)]
+     ++
+    (step node)
 \end{code}
 
 In all other cases, we just perform a regular step: 
 
 \begin{code}
- | otherwise = step nd
+ | otherwise = step node
+ where ((At nom f):fs) = forms node
 \end{code}
 
 \section{Theorem Proving} 
@@ -1196,9 +1200,16 @@ i.e., $1$.
 
 \begin{code}
 initTab :: Form -> Tableau 
-initTab form = [Nd 1 dom [] [] [] [] [] [] [] [At nom form]]
-  where nom = (N 0)
-        dom =  nom : (nomsInForm form)
+initTab form = 
+   [Nd {idx = 1,
+        dom = dom',
+        neqs = [], accs = [], ufs = [],
+        boxes = [], cboxes = [], pos = [],
+        neg = [], forms= [At nom form]
+       }
+   ]
+  where nom  = (N 0)
+        dom' =  nom : (nomsInForm form)
 \end{code}
 
 The function \verb^refuteF^ tries to refute a formula by expanding 
@@ -1240,56 +1251,48 @@ Cautious tableau development for a given number of steps. Return of
 
 \begin{code}
 cdevelop :: Int -> Tableau -> [Tableau] 
-cdevelop n t = cexpandN n t
-  where 
-    cexpandN _ []       = [[]]
-    cexpandN 0 (nd:nds) = if complete nd then [[nd]] else []       
-    cexpandN n (nd:nds) = if complete nd then [[nd]] 
-                          else cexpandN (n-1) (nds ++ newnodes) 
-        where newnodes = cautiousStep nd
+cdevelop _ []       = [[]]
+cdevelop 0 (nd:_)   = if complete nd then [[nd]] else []       
+cdevelop n (nd:nds) = if complete nd
+                       then [[nd]] 
+                       else cdevelop (n-1) (nds ++ newnodes) 
+                      where newnodes = cautiousStep nd
 \end{code}
 
 \section{Model Generation}
 
 \begin{code}
 extract :: Node -> String 
-extract (Nd i dom _ accs _ _ _ pos neg _) = 
-  show (reverse dom) ++ " "
+extract node =
+  show (reverse (dom node)) ++ " "
    ++
   concat
-  [ show n ++ "R" ++ show i ++ show m ++ " " | (n,i,m) <- reverse accs ]
+  [ show n ++ "R" ++ show i ++ show m ++ " "
+     | (n,i,m) <- reverse (accs node)]
    ++
   concat 
-  [ "@" ++ show i ++ " p" ++ show p ++ " "   | (i,p) <- reverse pos    ]
+  [ "@" ++ show i ++ " p" ++ show p ++ " "
+     | (i,p) <- reverse (pos node)]
    ++
   concat 
-  [ "@" ++ show i ++ "-p" ++ show p ++ " "   | (i,p) <- reverse neg    ]
-\end{code}
-
-Extract from a (non-empty) tableau: just extract from the first node: 
-
-\begin{code}
-extractT :: Tableau -> String
-extractT (nd:_) = extract nd ++ "\n"
+  [ "@" ++ show i ++ "-p" ++ show p ++ " "
+     | (i,p) <- reverse (neg node)]
 \end{code}
 
 Report on an expanded tableau, given a string indicating the 
 kind of frame class. As we allow for the possibility that the tableau 
 development was stopped at some treshold value, we have to 
-check whether the tableau is complete. 
-
+check whether the tableau is complete.
+If the tableau is non-empty, extract model from the first node.
+ 
 \begin{code} 
-report :: String -> [Tableau] -> IO()
-report [] []      = putStr ("I don't know whether this is satisfiable\n")
-report [] [[]]    = putStr "not satisfiable\n"
-report [] [t]     = putStr ("satisfiable:\n" ++ extractT t) 
-report frame []   = 
-  putStr ("I don't know whether this is satisfiable in \"" 
-              ++ frame ++"\" frames\n")
-report frame [[]] = 
+report :: String -> Tableau -> IO()
+report [] []       = putStr "not satisfiable\n"
+report [] (node:_) = putStr ("satisfiable:\n" ++ extract node ++ "\n") 
+report frame [] = 
   putStr ("not satisfiable in \"" ++ frame ++ "\" frames\n")
-report frame [t] = putStr ("satisfiable in a \"" ++ frame ++ "\" frame:\n"
-                            ++ extractT t) 
+report frame (node:_) =
+  putStr ("satisfiable in a \"" ++ frame ++ "\" frame:\n" ++ extract node ++ "\n") 
 \end{code}
 
 To check a formula for satisfiability, feed it to the proof engine
@@ -1297,7 +1300,7 @@ and report on the resulting tableau.
 
 \begin{code} 
 sat :: Form -> IO ()
-sat form = report [] [tableau]
+sat form = report [] tableau
     where tableau = expand (initTab form)
 \end{code}
 
@@ -1305,7 +1308,7 @@ Check a formula for satisfiability, looking for a minimal model:
 
 \begin{code} 
 msat :: Form -> IO ()
-msat form = report [] [tableau]
+msat form = report [] tableau
     where tableau = cautiousExpand (initTab form)
 \end{code}
 
@@ -1350,6 +1353,9 @@ abbreviations), but of course the list also contains examples of
 properties that cannot be defined in standard modal logic.
 
 \begin{code}
+trans, k4, intrans, refl, kt, irrefl, symm     :: Form
+kb, asymm, s4, kt4, s5, serial, kd, euclid, k5 :: Form
+kdb, kd4, kd5, k45, kd45, kb4, ktb, antisymm   :: Form
 trans     = str2form "D x [][]<~>x"
 k4        = trans
 intrans   = str2form "D x [][][~]-x"
@@ -1441,38 +1447,62 @@ formulas defining the frame class under consideration):
 genSat  :: Mode -> [Form] -> Form -> IO()
 genSat Extend [] form = sat form
 genSat Try    [] form = msat form
-genSat Extend [prop] form = report str [tableau]
-  where 
-  tableau   = expand inittab
-  inittab   = [Nd 1 dom [] [] [] [] [] [] [] 
-                        [(At nom form),At nom (A prop)]]
-  nom       = (N 0)
-  dom       = nom : (nomsInForms [form,prop])
-  str       = show prop
-genSat Try    [prop] form = report str [tableau]
-  where 
-  tableau   = cautiousExpand inittab 
-  inittab   = [Nd 1 dom [] [] [] [] [] [] [] 
-                        [(At nom form),At nom (A prop)]]
-  nom       = (N 0)
-  dom       = nom : (nomsInForms [form,prop])
-  str       = show prop
-genSat Extend props form = report str [tableau]
-  where 
-  tableau   = expand inittab
-  inittab   = [Nd 1 dom [] [] [] [] [] [] [] 
-                    [At nom form, At nom (A (Conj props)) ]]
-  nom       = (N 0)
-  dom       = nom : (nomsInForms (form:props))
-  str       = show (Conj props) 
-genSat Try    props form = report str [tableau]
-  where 
-  tableau   = cautiousExpand inittab
-  inittab   = [Nd 1 dom [] [] [] [] [] [] [] 
-                    [At nom form, At nom (A (Conj props)) ]]
-  nom       = (N 0)
-  dom       = nom : (nomsInForms (form:props))
-  str       = show (Conj props) 
+genSat Extend [prop] form =
+  report str tableau
+   where 
+    tableau   = expand inittab
+    inittab   = [ Nd {idx = 1, dom = dom',
+                      neqs = [], accs = [], ufs = [],
+                      boxes = [], cboxes = [], pos = [],
+                      neg = [],
+                      forms = [(At nom form),At nom (A prop)]
+                     }
+                ]
+    nom       = (N 0)
+    dom'      = nom : (nomsInForms [form,prop])
+    str       = show prop
+genSat Try    [prop] form =
+  report str tableau
+   where 
+    tableau   = cautiousExpand inittab 
+    inittab   = [ Nd {idx = 1, dom = dom',
+                      neqs = [], accs = [], ufs = [],
+                      boxes = [], cboxes = [], pos = [],
+                      neg = [],
+                      forms = [(At nom form),At nom (A prop)]
+                     }
+                ]
+    nom       = (N 0)
+    dom'      = nom : (nomsInForms [form,prop])
+    str       = show prop
+genSat Extend props form =
+  report str tableau
+   where 
+    tableau   = expand inittab
+    inittab   = [ Nd {idx = 1, dom = dom',
+                      neqs = [], accs = [], ufs = [],
+                      boxes = [], cboxes = [], pos = [],
+                      neg = [],
+                      forms =[At nom form, At nom (A (Conj props)) ]
+                     }
+                ]
+    nom       = (N 0)
+    dom'      = nom : (nomsInForms (form:props))
+    str       = show (Conj props) 
+genSat Try    props form =
+  report str tableau
+   where 
+    tableau   = cautiousExpand inittab
+    inittab   = [ Nd {idx = 1, dom = dom',
+                      neqs = [], accs = [], ufs = [],
+                      boxes = [], cboxes = [], pos = [],
+                      neg = [],
+                      forms = [At nom form, At nom (A (Conj props)) ]
+                     }
+                ]
+    nom       = (N 0)
+    dom'      = nom : (nomsInForms (form:props))
+    str       = show (Conj props) 
 \end{code}
 
 \section{Example Formulas}
@@ -1485,6 +1515,7 @@ Some examples to play around with:
 \]
 
 \begin{code}
+ex1, ex2, ex3, ex4, ex5, ex6, grid :: Form
 ex1 = str2form "conj (<> (c & p), <>(c & p1), [] (-p v -p1))"
 \end{code}
 

@@ -75,16 +75,10 @@ instance Show Form where
    show (Neg f)             = '-' : show f
    show (Conj [])           = "T" 
    show (Conj [f])          = show f
-   show (Conj (f:fs))       =  "(" ++ show f ++ " & " ++ showCtail fs ++ ")"
-     where showCtail []     = ""
-           showCtail [f]    = show f
-           showCtail (f:fs) = show f ++ " & " ++ showCtail fs
+   show (Conj fs)           = "(" ++ (separate " & " fs) ++ ")"
    show (Disj [])           = "F" 
    show (Disj [f])          = show f
-   show (Disj (f:fs))       =  "(" ++ show f ++ " v " ++ showDtail fs ++ ")"
-     where showDtail []     = ""
-           showDtail [f]    = show f
-           showDtail (f:fs) = show f ++ " v " ++ showDtail fs
+   show (Disj fs)           = "(" ++ (separate " v " fs) ++ ")"
    show (Impl f1 f2)        = "(" ++ show f1 ++ " -> " ++ show f2 ++ ")"
    show (A f)               = 'A' : show f
    show (E f)               = 'E' : show f
@@ -132,9 +126,11 @@ a formula ordered.
 fuseLists :: Ord a => [a] -> [a] -> [a]
 fuseLists [] ys = ys
 fuseLists xs [] = xs
-fuseLists (x:xs) (y:ys) | x < y  = x:(fuseLists xs (y:ys))
-                        | x == y = x:(fuseLists xs ys) 
-                        | x > y  = y:(fuseLists (x:xs) ys)
+fuseLists xs@(x:xs') ys@(y:ys') =
+  case compare x y of
+   LT -> x:(fuseLists xs' ys)
+   EQ -> x:(fuseLists xs' ys')
+   GT -> y:(fuseLists xs  ys')
 \end{code}
 
 \verb^disjList^ maps a disjunction of formulas to an equivalent 
@@ -144,16 +140,16 @@ conjunction of formulas.
 disjList :: [Form] -> [Form]
 disjList []   = [Bool False]
 disjList [fm] = [fm]
-disjList (fm:fms) = map (disj fm) (disjList fms)
-  where 
-  disj (Disj fms) (Disj fms') = Disj (fuseLists fms fms') 
-  disj (Disj fms) fm          = Disj (fuseLists fms [fm]) 
+disjList (fm_:fms_) = map (disj fm_) (disjList fms_)
+  where
+  disj (Disj fms) (Disj fms') = Disj (fuseLists fms fms')
+  disj (Disj fms) fm          = Disj (fuseLists fms [fm])
   disj fm         (Disj fms)  = Disj (fuseLists [fm] fms)
   disj fm         fm'         = Disj [fm,fm']
 \end{code}
   
-Negation normal form: like negation normal form for modal logic, 
-except for the case that we also apply the following rules: 
+Negation normal form: like negation normal form for modal logic,
+except for the case that we also apply the following rules:
 \[ 
 A (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
   (A \phi_1 \land \cdots \land A \phi_n) 
@@ -227,7 +223,7 @@ $@ n$.
 
 \begin{code}
 compress :: Form -> Form 
-compress (At k (At n fm)) = compress (At n fm)
+compress (At _ (At n fm)) = compress (At n fm)
 compress (At k fm) = At k (compress fm) 
 compress (A (A fm)) = compress (A fm)
 compress (A (E fm)) = compress (E fm)
@@ -249,4 +245,8 @@ nf :: Form -> [Form]
 nf fm = map compress (nnf fm)
 \end{code}
 
-
+\begin{code}
+separate :: Show a => String -> [a] -> String
+separate _ [] = ""
+separate s os = foldl1 (\a1 a2 -> (a1 ++ s ++ a2)) $ map show os
+\end{code}

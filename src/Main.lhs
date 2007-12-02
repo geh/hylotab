@@ -22,16 +22,18 @@ The imports \verb^Exception^, \verb^Concurrent^,
 \begin{code}
 data TimeOut = TimeOut Unique
 
+timeOutTc :: TyCon
 timeOutTc = mkTyCon "TimeOut"
+
 instance Typeable TimeOut where
   typeOf _ = mkTyConApp timeOutTc []
 
 timeout :: Integer -> IO () -> IO () -> IO ()
 timeout secs action on_timeout =
     let {
-         timeout_thread secs parent i =
+         timeout_thread seconds parent i =
          do {
-             threadDelay ((fromInteger secs) * 1000000);
+             threadDelay ((fromInteger seconds) * 1000000);
              throwTo parent (DynException (toDyn (TimeOut i)))
             }
         } in
@@ -39,12 +41,12 @@ timeout secs action on_timeout =
        parent  <- myThreadId;
        i       <- newUnique;
        block (do
-          timeout <- forkIO (timeout_thread secs parent i);
+          timeoutThreadId <- forkIO (timeout_thread secs parent i);
           catchDyn
             ( unblock (
                 do {
                    result <- action;
-                   killThread timeout;
+                   killThread timeoutThreadId;
                    return result;
                    }
               )
@@ -52,8 +54,8 @@ timeout secs action on_timeout =
             ( \exception ->
                 case exception of
                     TimeOut u | u == i -> unblock on_timeout
-                    other -> do {
-                                killThread timeout;
+                    _     -> do {
+                                killThread timeoutThreadId;
                                 throwDyn exception
                                 }
             )
@@ -133,6 +135,7 @@ option2form "-kd45"     = kd45
 option2form "-kb4"      = kb4
 option2form "-ktb"      = ktb
 option2form "-antisymm" = antisymm
+option2form _           = error "option2form"
 \end{code}
 
 
@@ -140,6 +143,7 @@ option2form "-antisymm" = antisymm
 option2TopoMd :: String -> TopoMode
 option2TopoMd "-t0" = TopoT0
 option2TopoMd "-t1" = TopoT1
+option2TopoMd _     = error "option2TopoMd"
 \end{code}
 
 Parse the command line arguments. Return of \verb^[]^ indicates error.
@@ -159,7 +163,7 @@ parseArgs' [name] (md,topoMd,t,flist) = if (head name == '-') then []
                                            else [(md,topoMd,t,flist,name)]
 
 
-parseArgs' (arg:arg2:args) (md,topoMd,t,flist) 
+parseArgs' (arg:arg2:args) (md,topoMd,_,flist) 
   | arg == "-t" && (all isDigit arg2)      = parseArgs' args (md,topoMd,read arg2::Integer,flist)
 
 

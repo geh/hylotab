@@ -1,4 +1,7 @@
 {
+{-# OPTIONS_GHC -w #-}
+
+
 module HylotabParse
  
 where 
