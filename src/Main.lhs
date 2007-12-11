@@ -14,6 +14,8 @@ import Control.Concurrent
 import Data.Dynamic
 import Data.Unique
 import Char(isDigit)
+import Data.Version        ( showVersion )
+import Paths_hylotab ( version )
 \end{code}
 
 The imports \verb^Exception^, \verb^Concurrent^, 
@@ -68,7 +70,7 @@ invoked without command line arguments.
 
 \begin{code}
 showInfo :: IO ()
-showInfo = putStrLn ("HyLoTab 1.00: no input file.\n" ++
+showInfo = putStrLn ("HyLoTab " ++ showVersion version ++ ": no input file.\n" ++
 		     "Usage: `--help' option gives basic information.\n")
 \end{code}
 

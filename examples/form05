@@ -1,9 +1,0 @@
- { satisfiable }
-
- conj (
-     {   [] down x [][~]x,    { injectivity } }
-        down x [][] <~>x, { transitivity }
-     {        [] down x []-x,      { irreflexivity } }
-        [] down x <> T,      { seriality }
-        <>T                  { initial successor }
-      )

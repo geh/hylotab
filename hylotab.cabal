@@ -4,8 +4,9 @@ Description:         Tableau based theorem prover for hybrid logics
 License:             GPL
 Author:              Jan van Eijck , Guillaume Hoffmann
 Maintainer:          guillaume.hoffmann@loria.fr
-Build-Depends:       base, haskell98
-
+Build-Depends:       base >= 2, base < 3,
+                     haskell98 >= 1, haskell98 < 2,
+                     hylolib >= 1.0, hylolib < 1.1
 
 Executable:          hylotab
 Main-is:             Main.lhs

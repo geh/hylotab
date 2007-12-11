@@ -165,16 +165,15 @@ module Hylotab where
 import List 
 -- import IOExts
 import Form
-import HylotabLex
-import HylotabParse
-
+import qualified HylotabParse as P
+import qualified HyLo.InputFile.Lexer as L
 \end{code}
 
 Tableau nodes have indices to point at the next available fresh nominal 
 for the node. 
 
 \begin{code}
-type Index    = Integer
+type Index    = Int
 \end{code}
 
 Tableau nodes have domains: lists of all nominals occurring in the 
@@ -211,8 +210,6 @@ nomsInForm (A f)          = nomsInForm f
 nomsInForm (E f)          = nomsInForm f
 nomsInForm (Box _ f)      = nomsInForm f
 nomsInForm (Dia _ f)      = nomsInForm f
-nomsInForm (Cbox _ f)     = nomsInForm f
-nomsInForm (Cdia _ f)     = nomsInForm f
 nomsInForm (At nom f)     = add nom (nomsInForm f)
 nomsInForm (Down x f)     = filter (/= (V x)) (nomsInForm f)
 
@@ -264,7 +261,7 @@ appNRNs b = map (\ (n,r,m) -> (appNom b n, r, appNom b m))
 Application of a substitution to a list of \verb^(Nom,PropName)^ pairs: 
 
 \begin{code}
-appNPs :: Subst -> [(Nom,Prop)] -> [(Nom,Prop)]
+appNPs :: Subst -> [(Nom,PropSymbol)] -> [(Nom,PropSymbol)]
 appNPs b = map (\ (n,name) -> (appNom b n, name))
 \end{code} 
 
@@ -288,8 +285,6 @@ appF b (A f)           = A (appF b f)
 appF b (E f)           = E (appF b f)
 appF b (Box r f)       = Box r (appF b f)
 appF b (Dia r f)       = Dia r (appF b f)
-appF b (Cbox r f)      = Cbox r (appF b f)
-appF b (Cdia r f)      = Cdia r (appF b f)
 appF b (At n f)        = At (appNom b n) (appF b f)
 appF (C n,nom) (Down m f) = Down m (appF (C n,nom) f) 
 appF (N n,nom) (Down m f) = Down m (appF (N n,nom) f) 
@@ -345,8 +340,8 @@ data Node = Nd {   idx :: Index,
                    ufs :: [Form],
                  boxes :: [(Nom,Rel,Form)],
                 cboxes :: [(Nom,Rel,Form)],
-                   pos :: [(Nom,Prop)],
-                   neg :: [(Nom,Prop)],
+                   pos :: [(Nom,PropSymbol)],
+                   neg :: [(Nom,PropSymbol)],
                  forms :: [Form]
                }
               deriving (Eq,Show)
@@ -391,19 +386,13 @@ Code for recognizing $\Box$, $\Cbox$, $\Diamond$, $\Cdia$
 formulas: 
 
 \begin{code}
-box, cbox, diamond, cdiamond :: Form -> Bool
+box, diamond :: Form -> Bool
 box (Box _ _)             = True
 box (Neg (Dia _ _))       = True
 box  _                    = False
-cbox (Cbox _ _)           = True
-cbox (Neg (Cdia _ _))     = True
-cbox  _                   = False
 diamond (Dia _ _)         = True
 diamond (Neg (Box _ _))   = True 
 diamond  _                = False
-cdiamond (Cdia _ _)       = True
-cdiamond (Neg (Cbox _ _)) = True 
-cdiamond  _               = False
 \end{code}
 
 Code for recognizing $\downarrow$, and $@$ formulas: 
@@ -436,7 +425,7 @@ Code for identifying the nominals, the negated nominals, the access
 and converse access formulas and the double negations:
 
 \begin{code}
-isNom, ngNom, isAcc, isCacc, dneg :: Form -> Bool
+isNom, ngNom, isAcc, dneg :: Form -> Bool
 isNom (Nom _)                       = True 
 isNom  _                            = False 
 ngNom (Neg (Nom _))                 = True 
@@ -444,11 +433,20 @@ ngNom _                             = False
 isAcc (Dia _ (Nom _))               = True
 isAcc (Neg (Box _ (Neg (Nom _))))   = True
 isAcc _                             = False
-isCacc (Cdia _ (Nom _))             = True
-isCacc (Neg (Cbox _ (Neg (Nom _)))) = True
-isCacc _                            = False
 dneg (Neg (Neg _))                  = True
-dneg _                              = False 
+dneg _                              = False
+
+
+isInvRel :: Form -> Bool
+isInvRel (Box (RelSymbol _)  _)         = False
+isInvRel (Dia (RelSymbol _)  _)         = False
+isInvRel (Neg (Box (RelSymbol _)    _)) = False
+isInvRel (Neg (Dia (RelSymbol _)    _)) = False
+isInvRel (Box (InvRelSymbol _) _)       = True
+isInvRel (Dia (InvRelSymbol _) _)       = True
+isInvRel (Neg (Box (InvRelSymbol _) _)) = True
+isInvRel (Neg (Dia (InvRelSymbol _) _)) = True
+isInvRel f                              = error $ "error isInvRel: " ++ show f
 \end{code}
 
 Function for getting the value of a Boolean constant from a formula: 
@@ -457,7 +455,7 @@ Function for getting the value of a Boolean constant from a formula:
 getBool :: Form -> Bool
 getBool (Bool b)       = b
 getBool (Neg (Bool b)) = not b
-getBool _              = error "getBool"
+getBool _              = error "error getBool"
 \end{code}
 
 Function for converting a literal (a propositional atom or a negation
@@ -465,10 +463,10 @@ of a propositional atom) at a nominal $n$ to a pair consisting of the
 $n$ and the name of the atom.
 
 \begin{code}
-nf2np :: Nom -> Form -> (Nom,Prop)
+nf2np :: Nom -> Form -> (Nom,PropSymbol)
 nf2np nom (Prop name)       = (nom,name)
 nf2np nom (Neg (Prop name)) = (nom,name)
-nf2np _ _                   = error "nf2np"
+nf2np _ _                   = error "error nf2np"
 \end{code}
 
 Function for converting a nominal $m$ or negated nominal $\neg m$, at a 
@@ -478,7 +476,7 @@ nominal $n$, to the pair $(n,m)$.
 nf2nn :: Nom -> Form -> (Nom,Nom)
 nf2nn n (Nom m)       = (n,m)
 nf2nn n (Neg (Nom m)) = (n,m) 
-nf2nn _ _             = error "nf2nn"
+nf2nn _ _             = error "error nf2nn"
 \end{code}
 
 Function for getting the nominal out of a nominal formula, a negated 
@@ -492,9 +490,7 @@ getNom (Nom nom)                      = nom
 getNom (Neg (Nom nom))                = nom
 getNom (Dia _ (Nom nom))              = nom
 getNom (Neg (Box _ (Neg (Nom nom))))  = nom
-getNom (Cdia _ (Nom nom))             = nom
-getNom (Neg (Cbox _ (Neg (Nom nom)))) = nom
-getNom _                              = error "getNom"
+getNom _                              = error "error getNom"
 \end{code} 
 
 Function for getting the relation and the target nominal out of a 
@@ -502,15 +498,16 @@ box or diamond formula:
 
 \begin{code}
 getRel :: Form -> Rel
-getRel (Dia rel _)        = rel
-getRel (Box rel _)        = rel
-getRel (Neg (Dia rel _))  = rel
-getRel (Neg (Box rel _))  = rel
-getRel (Cdia rel _)       = rel
-getRel (Cbox rel _)       = rel
-getRel (Neg (Cdia rel _)) = rel
-getRel (Neg (Cbox rel _)) = rel
-getRel _                  = error "getRel"
+getRel (Dia (RelSymbol rel) _)           = rel
+getRel (Dia (InvRelSymbol rel) _)        = rel
+getRel (Box (RelSymbol rel) _)           = rel
+getRel (Box (InvRelSymbol rel) _)        = rel
+getRel (Neg (Dia (RelSymbol rel) _))     = rel
+getRel (Neg (Dia (InvRelSymbol rel) _))  = rel
+getRel (Neg (Box (RelSymbol rel) _))     = rel
+getRel (Neg (Box (InvRelSymbol rel) _))  = rel
+
+getRel _                  = error "error getRel"
 \end{code} 
 
 The components of a (non-literal) formula are given by: 
@@ -530,17 +527,13 @@ components (E f)              = [f]
 components (Neg (E f))        = [Neg f]
 components (Box _ f)          = [f]
 components (Neg (Box _ f))    = [Neg f]
-components (Cbox _ f)         = [f]
-components (Neg (Cbox _ f))   = [Neg f]
 components (Dia _ f)          = [f]
 components (Neg (Dia _ f))    = [Neg f]
-components (Cdia _ f)         = [f]
-components (Neg (Cdia _ f))   = [Neg f]
 components (Down _ f)         = [f]
 components (Neg (Down _ f))   = [Neg f]
 components (At _ f)           = [f] 
 components (Neg (At _ f))     = [Neg f]
-components _                  = error "components"
+components _                  = error "error components"
 \end{code}
 
 Located components of a (non-literal) formula: 
@@ -556,16 +549,16 @@ For label formulas, the following function returns the label:
 getLabel :: Form -> Nom 
 getLabel (At nom _)       = nom
 getLabel (Neg (At nom _)) = nom
-getLabel _                = error "getLabel"
+getLabel _                = error "error getLabel"
 \end{code}
 
 For binder formulas, the following function returns the binder: 
 
 \begin{code}
 binder :: Form -> Id 
-binder (Down x _)       = x 
-binder (Neg (Down x _)) = x 
-binder _                = error "binder"
+binder (Down (StateVar x) _)       = x
+binder (Neg (Down (StateVar x) _)) = x
+binder _                           = error "error binder"
 \end{code}
 
 Check a list of formulas for nominal contradiction. 
@@ -623,7 +616,7 @@ We now turn to the treatment of an expansion step of a branch
 
 
 \begin{code}
-step :: Node  -> Tableau 
+step :: Node -> Tableau
 \end{code}
 
 Applying an expansion step to a node $N$ yields a tableau, i.e., a list 
@@ -779,7 +772,8 @@ where $C$ is the set of $\Cbox$ constraints of the node,
 and append these lists to the list of pending formulas.
 
 \begin{code}
-  | isAcc f = 
+  | isAcc f && (not $ isInvRel f)
+      =
           let 
             (r,n) = (getRel f, getNom f)
             accs' = add (nom,r,n) (accs node)
@@ -819,7 +813,8 @@ where $B$ is the set of $\Box$ constraints of the
 node, and append these lists to the list of pending formulas.
 
 \begin{code}
-  | isCacc f = 
+  | isAcc f && (isInvRel f)
+      =
            let 
              (r,n) = (getRel f, getNom f)
              accs' = add (n,r,nom) (accs node)
@@ -891,7 +886,7 @@ of pending formulas.
 
 \begin{code}
   | isE   f = let 
-                n      = N (idx node)
+                n      = N (NomSymbol (idx node))
                 dom'   = add n (dom node)
                 ls     = lcomponents n f
                 us     = [ At n g | g <- (ufs node) ]
@@ -910,7 +905,8 @@ pending formulas, and store the $\Ibox{i}$ formula as a box
 constraint. Actually, for convenience, we store $(k,i,\phi')$.
 
 \begin{code}
-  | box   f = let 
+  | box   f  && (not $ isInvRel f)
+        = let
                 r      = getRel f
                 newfs  = [ At n g | (m,s,n) <- (accs node),
                                      g      <- components f,
@@ -933,7 +929,8 @@ constraint.  Actually, for convenience we store $(k,i,\phi')$.
 
 
 \begin{code}
-  | cbox  f = let 
+  | box  f && (isInvRel f)
+      = let
                 r       = getRel f
                 newfs   = [ At n g | (n,s,m) <- (accs node),
                                       g      <- components f, 
@@ -954,9 +951,10 @@ formulas for $n_i$ from the universal constraints and from the
 box constraints on $k$, and append them to the list of pending formulas.
 
 \begin{code}
-  | diamond f = 
+  | diamond f && (not $ isInvRel f)
+      =
              let 
-               n     = N (idx node)
+               n     = N (NomSymbol (idx node))
                r     = getRel f
                accs' = (nom,r,n):(accs node)
                dom'  = add n (dom node)
@@ -978,9 +976,10 @@ component of the $\Cdia$ formula, to the list of pending
 formulas.
 
 \begin{code}
-  | cdiamond f = 
+  | diamond f && (isInvRel f)
+      =
              let 
-               n      = N (idx node)
+               n      = N (NomSymbol (idx node))
                r      = getRel f
                accs'  = (n,r,nom):(accs node)
                dom'   = add n (dom node)
@@ -1014,13 +1013,13 @@ substitution.
   | down  f = let 
                 x   = binder f
                 [g] = components f
-                f'  = At nom (appF ((V x),nom) g)
+                f'  = At nom (appF (V (StateVar x),nom) g)
                 fs' = add f' fs 
               in 
     [node{forms=fs'}]
  where ((At nom f):fs) = forms node
 
-step _ = error "step"
+step nd = error $ "error step: " ++ show nd
 \end{code}
   
 These are all the possible cases, so this ends the treatment of 
@@ -1150,7 +1149,8 @@ take measures to ensure that the invariant for the box constraints
 gets restored, if necessary. 
 
 \begin{code}
-  | diamond f = 
+  | diamond f && (not $ isInvRel f)
+     =
     let r = getRel f in 
     [ node{accs= (add (nom,r,n) (accs node)),
            forms= (nub ((lcomponents n f) 
@@ -1169,7 +1169,8 @@ existential obligation, and append the result of the expansion step
 that introduces a fresh nominal.
 
 \begin{code}
-  | cdiamond f = 
+  | diamond f && (isInvRel f)
+     =
     let r = getRel f in 
     [ node{accs=(add (n,r,nom) (accs node)),
            forms= (nub ((lcomponents n f) 
@@ -1208,7 +1209,7 @@ initTab form =
         neg = [], forms= [At nom form]
        }
    ]
-  where nom  = (N 0)
+  where nom  = (N (NomSymbol 0))
         dom' =  nom : (nomsInForm form)
 \end{code}
 
@@ -1267,15 +1268,15 @@ extract node =
   show (reverse (dom node)) ++ " "
    ++
   concat
-  [ show n ++ "R" ++ show i ++ show m ++ " "
+  [ show n ++ show i ++ show m ++ " "
      | (n,i,m) <- reverse (accs node)]
    ++
   concat 
-  [ "@" ++ show i ++ " p" ++ show p ++ " "
+  [ "@" ++ show i ++ show p ++ " "
      | (i,p) <- reverse (pos node)]
    ++
   concat 
-  [ "@" ++ show i ++ "-p" ++ show p ++ " "
+  [ "@" ++ show i ++ "-" ++ show p ++ " "
      | (i,p) <- reverse (neg node)]
 \end{code}
 
@@ -1343,7 +1344,7 @@ a function for converting strings to formulas:
 
 \begin{code} 
 str2form :: String -> Form 
-str2form = parse . lexer 
+str2form = P.parse . L.lexify
 \end{code}
 
 Here are the definitions of a number of frame classes that can be
@@ -1391,10 +1392,11 @@ convertT0 :: Form -> Form
 convertT0 f =
  if (not $ null ns)
   then Conj
-        (f:(map (\(n1,n2) -> Impl (At n1 (Neg (Nom n2))) (Disj [At n1 (Box 0 (Neg (Nom n2))), At n2 (Box 0 (Neg (Nom n1)))]) ) nomCouples))
+        (f:(map (\(n1,n2) -> Impl (At n1 (Neg (Nom n2))) (Disj [At n1 (Box rel0 (Neg (Nom n2))), At n2 (Box rel0 (Neg (Nom n1)))]) ) nomCouples))
   else f
  where ns = nomsInForm f
        nomCouples = pairs ns
+       rel0 = RelSymbol 0
 
 pairs :: [a] -> [(a,a)]
 pairs (hd:tl) = (pairs_ hd tl) ++ (pairs tl)
@@ -1409,9 +1411,10 @@ convertT1 f =
  if (not $ null ns)
    then Conj
         [f,
-         A $ Conj $ map (\nominal -> (Impl (Dia 0 (Nom nominal)) (Nom nominal))) ns]
+         A $ Conj $ map (\nominal -> (Impl (Dia rel0 (Nom nominal)) (Nom nominal))) ns]
    else f
      where ns = nomsInForm f
+           rel0 = RelSymbol 0
 \end{code}
 
 
@@ -1458,7 +1461,7 @@ genSat Extend [prop] form =
                       forms = [(At nom form),At nom (A prop)]
                      }
                 ]
-    nom       = (N 0)
+    nom       = (N (NomSymbol 0))
     dom'      = nom : (nomsInForms [form,prop])
     str       = show prop
 genSat Try    [prop] form =
@@ -1472,7 +1475,7 @@ genSat Try    [prop] form =
                       forms = [(At nom form),At nom (A prop)]
                      }
                 ]
-    nom       = (N 0)
+    nom       = (N (NomSymbol 0))
     dom'      = nom : (nomsInForms [form,prop])
     str       = show prop
 genSat Extend props form =
@@ -1486,7 +1489,7 @@ genSat Extend props form =
                       forms =[At nom form, At nom (A (Conj props)) ]
                      }
                 ]
-    nom       = (N 0)
+    nom       = (N (NomSymbol 0))
     dom'      = nom : (nomsInForms (form:props))
     str       = show (Conj props) 
 genSat Try    props form =
@@ -1500,7 +1503,7 @@ genSat Try    props form =
                       forms = [At nom form, At nom (A (Conj props)) ]
                      }
                 ]
-    nom       = (N 0)
+    nom       = (N (NomSymbol 0))
     dom'      = nom : (nomsInForms (form:props))
     str       = show (Conj props) 
 \end{code}
