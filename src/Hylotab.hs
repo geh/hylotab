@@ -669,10 +669,12 @@ fullExpand (node:nodes) = if complete node then node:(fullExpand nodes)
 -- a satisfiable formula: one model is enough. This allows for 
 -- a considerable reduction.
 
-expand :: Tableau -> Tableau 
-expand []           = []
+data OpenFlag = OPEN [Node] | CLOSED
+
+expand :: Tableau -> OpenFlag 
+expand []           = CLOSED
 expand (node:nodes) = 
-  if complete node then [node]
+  if complete node then OPEN [node]
   else expand (nodes ++ newnodes) 
      where newnodes = step node
 
@@ -789,37 +791,29 @@ cautiousStep node
 -- node index is set to the index of the first fresh constant nominal,
 -- i.e., 1.
 
-initTab :: Form -> Tableau 
-initTab form = 
+initTab :: Form  -> [Form] -> Tableau 
+initTab form props = 
    [Nd {idx = 1,
         dom = dom',
         neqs = [], accs = [], ufs = [],
         boxes = [], cboxes = [], pos = [],
-        neg = [], forms= [At nom form]
+        neg = [], forms= forms'
        }
    ]
   where nom  = (N (NomSymbol 0))
-        dom' =  nom : (nomsInForm form)
+        dom' =  nom : (nomsInForms (form:props))
+        forms' = [At nom form] ++
+                  case props of
+                   []     -> []
+                   [prop] -> [At nom (A prop)]
+                   _      -> [At nom (A (Conj props))]
 
--- The function refuteF tries to refute a formula by expanding 
--- a tableau for it, and returning True if the tableau closes, 
--- False if it remains open. 
-
-refuteF :: Form -> Bool
-refuteF form = tableau == []
-   where tableau = expand (initTab form)
-
--- To prove that a formula is a theorem, feed its negation to the refutation
--- function: 
-
-thm :: Form -> Bool
-thm = refuteF . Neg
 
 -- Cautious expansion of a tableau:
-cautiousExpand :: Tableau -> Tableau 
-cautiousExpand []           = []
+cautiousExpand :: Tableau -> OpenFlag 
+cautiousExpand []           = CLOSED
 cautiousExpand (node:nodes) = 
-  if complete node then [node]
+  if complete node then OPEN [node]
   else cautiousExpand (nodes ++ newnodes) 
      where newnodes = cautiousStep node
 
@@ -851,33 +845,6 @@ extract node =
   [ "@" ++ show i ++ "-" ++ show p ++ " "
      | (i,p) <- reverse (neg node)]
 
--- Report on an expanded tableau, given a string indicating the 
--- kind of frame class. As we allow for the possibility that the tableau 
--- development was stopped at some treshold value, we have to 
--- check whether the tableau is complete.
--- If the tableau is non-empty, extract model from the first node.
- 
-report :: String -> Tableau -> IO()
-report [] []       = putStrLn "not satisfiable"
-report [] (node:_) = putStrLn $ "satisfiable:\n" ++ extract node
-report frame [] =
-  putStrLn $ "not satisfiable in \"" ++ frame ++ "\" frames"
-report frame (node:_) =
-  putStrLn $ "satisfiable in a \"" ++ frame ++ "\" frame:\n" ++ extract node
-
--- To check a formula for satisfiability, feed it to the proof engine
--- and report on the resulting tableau. 
-
-sat :: Form -> IO ()
-sat form = report [] tableau
-    where tableau = expand (initTab form)
-
--- Check a formula for satisfiability, looking for a minimal model: 
-
-msat :: Form -> IO ()
-msat form = report [] tableau
-    where tableau = cautiousExpand (initTab form)
-
 {- Frame Properties -}
 
 -- Here is a list of pure formulas (formulas without proposition letters) 
@@ -894,30 +861,30 @@ str2form = P.parse . L.lexify
 trans, k4, intrans, refl, kt, irrefl, symm     :: Form
 kb, asymm, s4, kt4, s5, serial, kd, euclid, k5 :: Form
 kdb, kd4, kd5, k45, kd45, kb4, ktb, antisymm   :: Form
-trans     = str2form "D x [][]<~>x"
+trans     = str2form "begin down x1 . [][]<->x1 end"
 k4        = trans
-intrans   = str2form "D x [][][~]-x"
-refl      = str2form "D x <>x"
+intrans   = str2form "begin down x1 . [][][-]-x1 end"
+refl      = str2form "begin down x1 . <>x1 end"
 kt        = refl
-irrefl    = str2form "D x []-x"
-symm      = str2form "D x []<>x"
+irrefl    = str2form "begin down x1 . []-x1 end"
+symm      = str2form "begin down x1 . []<>x1 end"
 kb        = symm
-asymm     = str2form "D x [][]-x"
-s4        = str2form "D x (<>x & [][] <~>x)"
+asymm     = str2form "begin down x1 . [][]-x1 end"
+s4        = str2form "begin down x1 . (<>x1 & [][] <->x1) end"
 kt4       = s4
-s5        = str2form "D x conj (<>x, []<>x, [][] <~>x)"
-serial    = str2form "<>T"
+s5        = str2form "begin down x1 . ((<>x1) & ([]<>x1) & ([][]<->x1)) end"
+serial    = str2form "begin <>true end"
 kd        = serial
-euclid    = str2form "D x [] D x1 @ x []<>x1"
+euclid    = str2form "begin down x1 . [] down x2 . @ x1 []<>x2 end"
 k5        = euclid 
-kdb       = str2form "(<>T & D x []<~>x)"
-kd4       = str2form "(<>T & D x [][]<~>x)"
-kd5       = str2form "(<>T & D x [] D x1 @ x []<>x1)"
-k45       = str2form "D x([][]<~>x & [] D x1 @ x []<>x1)"
-kd45      = str2form "D x conj (<>T, [][]<~>x , [] D x1 @ x []<>x1)"
-kb4       = str2form "D x ([]<>x & [][] <~>x)"
-ktb       = str2form "D x (<>x & []<>x)"
-antisymm  = str2form "D x [] Dx1 [] (x -> x1)"
+kdb       = str2form "begin (<>true & down x1 . []<->x1) end"
+kd4       = str2form "begin (<>true & down x1 . [][]<->x1) end"
+kd5       = str2form "begin (<>true & down x1 . [] down x2 . @ x1 []<>x2) end"
+k45       = str2form "begin down x1 . x1([][]<->1 & [] down x2 . @ x1 []<>x2) end"
+kd45      = str2form "begin down x1 . ((<>true) & ([][]<->x1) & ([] down x2 . @ x1 []<>x2)) end"
+kb4       = str2form "begin down x1 . ([]<>x1 & [][] <->x1) end"
+ktb       = str2form "begin down x1 . (<>x1 & []<>x1) end"
+antisymm  = str2form "begin down x1 . [] down x2 . [] (x1 -> x2) end"
 
 
 -- Convert formulas to test satisfiability on topological spaces with t0 and t1 axioms
@@ -976,87 +943,14 @@ data TopoMode = TopoT0 | TopoT1 | NoTopo deriving Eq
 -- the mode of satisfiability checking, the second argument lists the
 -- formulas defining the frame class under consideration):
 
-genSat  :: Mode -> [Form] -> Form -> IO()
-genSat Extend [] form = sat form
-genSat Try    [] form = msat form
-genSat Extend [prop] form =
-  report str tableau
-   where 
-    tableau   = expand inittab
-    inittab   = [ Nd {idx = 1, dom = dom',
-                      neqs = [], accs = [], ufs = [],
-                      boxes = [], cboxes = [], pos = [],
-                      neg = [],
-                      forms = [(At nom form),At nom (A prop)]
-                     }
-                ]
-    nom       = (N (NomSymbol 0))
-    dom'      = nom : (nomsInForms [form,prop])
-    str       = show prop
-genSat Try    [prop] form =
-  report str tableau
-   where 
-    tableau   = cautiousExpand inittab 
-    inittab   = [ Nd {idx = 1, dom = dom',
-                      neqs = [], accs = [], ufs = [],
-                      boxes = [], cboxes = [], pos = [],
-                      neg = [],
-                      forms = [(At nom form),At nom (A prop)]
-                     }
-                ]
-    nom       = (N (NomSymbol 0))
-    dom'      = nom : (nomsInForms [form,prop])
-    str       = show prop
-genSat Extend props form =
-  report str tableau
-   where 
-    tableau   = expand inittab
-    inittab   = [ Nd {idx = 1, dom = dom',
-                      neqs = [], accs = [], ufs = [],
-                      boxes = [], cboxes = [], pos = [],
-                      neg = [],
-                      forms =[At nom form, At nom (A (Conj props)) ]
-                     }
-                ]
-    nom       = (N (NomSymbol 0))
-    dom'      = nom : (nomsInForms (form:props))
-    str       = show (Conj props) 
-genSat Try    props form =
-  report str tableau
-   where 
-    tableau   = cautiousExpand inittab
-    inittab   = [ Nd {idx = 1, dom = dom',
-                      neqs = [], accs = [], ufs = [],
-                      boxes = [], cboxes = [], pos = [],
-                      neg = [],
-                      forms = [At nom form, At nom (A (Conj props)) ]
-                     }
-                ]
-    nom       = (N (NomSymbol 0))
-    dom'      = nom : (nomsInForms (form:props))
-    str       = show (Conj props) 
+genSat  :: Mode -> [Form] -> Form -> IO(SatFlag)
+genSat Extend props form = case expand (initTab form props) of
+                             OPEN nodes -> return $ SAT nodes
+                             CLOSED -> return UNSAT
+genSat Try    props form = case cautiousExpand (initTab form props) of
+                             OPEN nodes -> return $ SAT nodes
+                             CLOSED -> return UNSAT
 
-{- Formulas -}
 
--- A simple way to input formulas from files: 
 
-satIO :: IO ()
-satIO = do { 
-            putStr "Input file: ";
-            filename <- getLine;
-            fstring <- readFile filename;
-            let { form = str2form fstring; };
-            putStr ("Formula: " ++ show form ++ "\n");
-            sat form
-           }
-
-msatIO :: IO ()
-msatIO = do { 
-             putStr "Input file: ";
-             filename <- getLine;
-             fstring <- readFile filename;
-             let { form = str2form fstring; };
-             putStr ("Formula: " ++ show form ++ "\n");
-             msat form
-            }
-
+data SatFlag = SAT Tableau | UNSAT | TIMEOUT

@@ -6,6 +6,8 @@ Author:              Jan van Eijck , Guillaume Hoffmann
 Maintainer:          guillaume.hoffmann@loria.fr
 Build-Depends:       base >= 2, base < 3,
                      haskell98 >= 1, haskell98 < 2,
+                     mtl >= 1, mtl < 2,
+                     filepath > 1, filepath <= 2,
                      hylolib >= 1.0, hylolib < 1.1
 
 Executable:          hylotab
