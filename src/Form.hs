@@ -5,7 +5,8 @@ NomSymbol(..),
 RelSymbol(..), inv,
 StateVar(..),
 Id, Rel, Nom(..),
-flattenConj , flattenDisj, fuseLists, disjList, nnf, nnfs, compress, nf
+flattenConj , flattenDisj, fuseLists, disjList, nnf, nnfs, compress, nf,
+defaultRel
 )
 
 where
@@ -20,6 +21,9 @@ import HyLo.Signature.Simple( PropSymbol(..),
 
 type Id   = Int
 type Rel  = Int
+
+defaultRel :: RelSymbol
+defaultRel = RelSymbol 1
 
 -- Nominals can be constants, new parameters (constant nominals added
 -- during the tableau development process), or variables.

@@ -3,7 +3,7 @@ import List
 import Form
 import qualified Parser as P
 import qualified HyLo.InputFile.Lexer as L
-
+import Control.Monad(when)
 
 type Index    = Int
 type Domain   = [Nom]
@@ -114,7 +114,22 @@ data Node = Nd {   idx :: Index,               -- a tableau index (needed to gen
                  forms :: [Form]               -- a list of pending formulas at the node (these are the formulas 
                                                --       yet to be treated by the proof engine). 
                }
-              deriving (Eq,Show)
+              deriving (Eq)
+
+
+instance Show Node where
+ show nd =    "Node:\n"
+           ++ "index: " ++ show (idx nd) ++ "\n"
+           ++ "domain: " ++ show (dom nd) ++ "\n"
+           ++ "neqs: " ++ show (neqs nd) ++ "\n"
+           ++ "accs: " ++ show (accs nd) ++ "\n"
+           ++ "ufs:  " ++ show (ufs nd) ++ "\n"
+           ++ "boxes: " ++ show (boxes nd) ++ "\n"
+           ++ "cboxes: " ++ show (cboxes nd) ++ "\n"
+           ++ "pos: " ++ show (pos nd) ++ "\n"
+           ++ "neg: " ++ show (neg nd) ++ "\n"
+           ++ "formulas: " ++ show (forms nd) ++ "\n"
+
 
 type Tableau = [Node]
 
@@ -661,9 +676,11 @@ completeT = all complete
 
 fullExpand :: Tableau -> Tableau 
 fullExpand []           = []
-fullExpand (node:nodes) = if complete node then node:(fullExpand nodes)
-                          else fullExpand (nodes ++ newnodes) 
-    where newnodes = step node
+fullExpand (node:nodes) =
+  if complete node
+    then node:(fullExpand nodes)
+    else fullExpand (nodes ++ newnodes)
+       where newnodes = step node
 
 -- In general, we are not interested in generating all models for 
 -- a satisfiable formula: one model is enough. This allows for 
@@ -671,12 +688,15 @@ fullExpand (node:nodes) = if complete node then node:(fullExpand nodes)
 
 data OpenFlag = OPEN [Node] | CLOSED
 
-expand :: Tableau -> OpenFlag 
-expand []           = CLOSED
-expand (node:nodes) = 
-  if complete node then OPEN [node]
-  else expand (nodes ++ newnodes) 
-     where newnodes = step node
+expand :: Bool -> Tableau -> IO OpenFlag
+expand verbose []                 = do when verbose $ putStrLn "Closed\n"
+                                       return CLOSED
+expand verbose (node:nodes) =
+ do when verbose $ putStrLn (show node ++ "\n")
+    if complete node
+     then return $ OPEN [node]
+     else do let newnodes = step node
+             expand verbose (nodes ++ newnodes)
 
 -- Tableau development for a given number of steps. Result of 
 -- [] indicates failure to decide in that many steps. 
@@ -810,12 +830,15 @@ initTab form props =
 
 
 -- Cautious expansion of a tableau:
-cautiousExpand :: Tableau -> OpenFlag 
-cautiousExpand []           = CLOSED
-cautiousExpand (node:nodes) = 
-  if complete node then OPEN [node]
-  else cautiousExpand (nodes ++ newnodes) 
-     where newnodes = cautiousStep node
+cautiousExpand :: Bool -> Tableau -> IO OpenFlag
+cautiousExpand verbose []           = do when verbose $ putStrLn "Closed\n"
+                                         return CLOSED
+cautiousExpand verbose (node:nodes) =
+ do when verbose $ putStrLn (show node ++ "\n")
+    if complete node
+     then return $ OPEN [node]
+     else do let newnodes = cautiousStep node
+             cautiousExpand verbose (nodes ++ newnodes)
 
 -- Cautious tableau development for a given number of steps.
 -- Return of [] indicates failure to decide in that many steps. 
@@ -897,7 +920,7 @@ convertT0 f =
   else f
  where ns = nomsInForm f
        nomCouples = pairs ns
-       rel0 = RelSymbol 0
+       rel0 = defaultRel
 
 pairs :: [a] -> [(a,a)]
 pairs (hd:tl) = (pairs_ hd tl) ++ (pairs tl)
@@ -915,7 +938,7 @@ convertT1 f =
          A $ Conj $ map (\nominal -> (Impl (Dia rel0 (Nom nominal)) (Nom nominal))) ns]
    else f
      where ns = nomsInForm f
-           rel0 = RelSymbol 0
+           rel0 = defaultRel
 
 
 {- Generic Satisfiability Checking -}
@@ -943,14 +966,19 @@ data TopoMode = TopoT0 | TopoT1 | NoTopo deriving Eq
 -- the mode of satisfiability checking, the second argument lists the
 -- formulas defining the frame class under consideration):
 
-genSat  :: Mode -> [Form] -> Form -> IO(SatFlag)
-genSat Extend props form = case expand (initTab form props) of
-                             OPEN nodes -> return $ SAT nodes
-                             CLOSED -> return UNSAT
-genSat Try    props form = case cautiousExpand (initTab form props) of
-                             OPEN nodes -> return $ SAT nodes
-                             CLOSED -> return UNSAT
+genSat  :: Bool -> Mode -> [Form] -> Form -> IO(SatFlag)
+genSat verbose Extend props form =
+ do res <- expand verbose (initTab form props)
+    case res of
+     OPEN nodes -> return $ SAT nodes
+     CLOSED -> return UNSAT
+genSat verbose Try    props form =
+ do res <- cautiousExpand verbose (initTab form props)
+    case res of
+     OPEN nodes -> return $ SAT nodes
+     CLOSED -> return UNSAT
 
 
 
 data SatFlag = SAT Tableau | UNSAT | TIMEOUT
+

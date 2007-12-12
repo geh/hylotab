@@ -23,7 +23,7 @@ import System.CPUTime( getCPUTime )
 
 import Control.Monad.Error (MonadError(..))
 import Control.Applicative ( (<$>) )
-import Prelude hiding ( catch )
+import Prelude hiding ( catch, log )
 import Control.Exception
 import Control.Concurrent
 import Control.Monad(unless)
@@ -79,12 +79,18 @@ data Params = Params { expandmode :: Mode,
                         quietmode :: Bool,
                        frameconds :: [Form],
                          topomode :: TopoMode,
-                         filename :: Maybe FilePath }
+                         filename :: Maybe FilePath,
+                              log :: Bool}
 
 defaultParams :: Params
-defaultParams = Params { expandmode = Extend, maxtimeout = 0, showhelp = False,
-                         frameconds = [], topomode = NoTopo ,
-                         filename = Nothing, quietmode = False }
+defaultParams = Params { expandmode = Extend,
+                         maxtimeout = 0,
+                           showhelp = False,
+                         frameconds = [],
+                           topomode = NoTopo ,
+                           filename = Nothing,
+                          quietmode = False,
+                                log = False }
 
 type ParamsModifier   = Params -> Either ParsingErrMsg Params
 type ParsingErrMsg = String
@@ -121,7 +127,11 @@ options =
    Option []
           ["min"]
           (NoArg $ \p -> return p{expandmode = Try})
-          "search minimal model"
+          "search minimal model",
+   Option ['l']
+          ["log"]
+          (NoArg $ \p -> return p{log = True})
+          "log tableau calculus"
   ] ++  
   map genAxiomOptions
              [(["trans","k4"], trans, "transitivity (k4) axiom"),
@@ -158,7 +168,8 @@ genTopoOptions :: ([String],TopoMode, String) -> OptDescr ParamsModifier
 genTopoOptions (flags, tmode, description)
   = Option []
            flags
-           (NoArg $ \p -> return p{topomode = tmode})
+           (NoArg $ \p -> return p{topomode = tmode,
+                                   frameconds = (s4:(frameconds p))})
            description
 
 
@@ -279,14 +290,15 @@ runWithParams par =
      --
      let fcs = frameconds par
      let md = expandmode par
+     let verbose = log par
      --
      unless (null fcs) $ myPutStrLn $ "\nAxioms:\n{ " ++ show fcs ++ " }\n"
      --
      result <- if (not ((maxtimeout par) == 0))
                 then timeout (maxtimeout par)
-                             (genSat md fcs f2)
+                             (genSat verbose md fcs f2)
                              (return TIMEOUT)
-                else (genSat md fcs f2)
+                else (genSat verbose md fcs f2)
      --
      case result of
         SAT nodes   ->  myPutStrLn $ "satisfiable:\n" ++ extract (head nodes)
