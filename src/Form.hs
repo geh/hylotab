@@ -1,6 +1,3 @@
-The module for formulas imports the standard \verb^List^ module: 
-
-\begin{code}
 module Form
 (
 Form(..),  PropSymbol(..),
@@ -19,51 +16,23 @@ import HyLo.Signature.Simple( PropSymbol(..),
                               NomSymbol(..),
                               RelSymbol(..), inv,
                               StateVar(..))
-\end{code}
 
-Identifiers for constant, variable, and tableau parameter nominals
-are integers. Indices for relations and basic propositions are integers.
 
-\begin{code}
 type Id   = Int
 type Rel  = Int
-\end{code}
 
-Nominals can be constants, new parameters (constant nominals added
-during the tableau development process), or variables. We will need 
-a linear ordering on nominals, so we instruct the Haskell system to 
-derive \verb^Ord^ for the datatype. 
-
-\begin{code}
+-- Nominals can be constants, new parameters (constant nominals added
+-- during the tableau development process), or variables.
 data Nom =   C NomSymbol
            | N NomSymbol
            | V StateVar
            deriving (Eq,Ord)
-\end{code}
 
-Declare \verb^Nom^ as an instance of the \verb^Show^ class: 
-
-\begin{code}
 instance Show Nom where 
    show (C n) = show n
    show (V n) = show n
    show (N n) = show n ++ "_"
-\end{code} 
 
-Formulas according to 
-\begin{eqnarray*}
-\phi & ::= & \top \mid \bot \mid p \mid n \mid x \mid \neg \phi 
-  \mid \bigwedge_i\phi_i \mid \bigvee_i \phi_i \mid \phi \rightarrow \phi' 
-   \mid \\
-     &     & A \phi \mid E \phi \mid \Ibox{i} \phi \mid 
-             \Icbox{i}\phi \mid \Idia{i} \phi 
-             \mid \Icdia{i} \phi  \mid 
-             @ n \phi \mid \downarrow\! x. \phi
-\end{eqnarray*}
-
-The datatype \verb^Form^ defines formulas.
-
-\begin{code}
 data Form =  Bool Bool
            | Prop PropSymbol
            | Nom  Nom
@@ -78,11 +47,7 @@ data Form =  Bool Bool
            | At   Nom Form
            | Down StateVar Form
      deriving (Eq,Ord)
-\end{code}
 
-Declare \verb^Form^ as an instance of the \verb^Show^ class: 
-
-\begin{code} 
 instance Show Form where 
    show (Bool True)         = "T"
    show (Bool False)        = "F"
@@ -100,32 +65,23 @@ instance Show Form where
    show (Dia name f)        = "<" ++ show name ++ ">" ++ show f
    show (At nom f)          = '@': show nom ++ show f
    show (Down i f)          = "D" ++ show i ++ "." ++ show f
-\end{code}
 
-Flatten conjunctions: 
-
-\begin{code}
 flattenConj :: [Form] -> [Form]
 flattenConj []                = []
 flattenConj ((Conj conjs):fs) = flattenConj conjs ++ flattenConj fs
 flattenConj ( f          :fs) = f : (flattenConj fs)
-\end{code}
 
-Flatten disjunctions: 
 
-\begin{code}
 flattenDisj :: [Form] -> [Form]
 flattenDisj []                = []
 flattenDisj ((Disj disjs):fs) = flattenDisj disjs ++ flattenDisj fs
 flattenDisj ( f          :fs) = f : (flattenDisj fs)
-\end{code}
 
-\section{Normal Forms}
+{- Normal Forms -}
 
-Function \verb^fuseLists^ will be used to keep the components of 
-a formula ordered. 
+-- Function fuseLists will be used to keep the components of 
+-- a formula ordered. 
 
-\begin{code}
 fuseLists :: Ord a => [a] -> [a] -> [a]
 fuseLists [] ys = ys
 fuseLists xs [] = xs
@@ -134,12 +90,10 @@ fuseLists xs@(x:xs') ys@(y:ys') =
    LT -> x:(fuseLists xs' ys)
    EQ -> x:(fuseLists xs' ys')
    GT -> y:(fuseLists xs  ys')
-\end{code}
 
-\verb^disjList^ maps a disjunction of formulas to an equivalent 
-conjunction of formulas. 
+-- disjList maps a disjunction of formulas to an equivalent 
+-- conjunction of formulas. 
 
-\begin{code}
 disjList :: [Form] -> [Form]
 disjList []   = [Bool False]
 disjList [fm] = [fm]
@@ -149,37 +103,35 @@ disjList (fm_:fms_) = map (disj fm_) (disjList fms_)
   disj (Disj fms) fm          = Disj (fuseLists fms [fm])
   disj fm         (Disj fms)  = Disj (fuseLists [fm] fms)
   disj fm         fm'         = Disj [fm,fm']
-\end{code}
   
-Negation normal form: like negation normal form for modal logic,
-except for the case that we also apply the following rules:
-\[ 
-A (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
-  (A \phi_1 \land \cdots \land A \phi_n) 
-\]
-\[ 
-\Ibox{i} (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
-  (\Ibox{i} \phi_1 \land \cdots \land \Ibox{i} \phi_n) 
-\]
-\[
-\Icbox{i} (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
-  (\Icbox{i} \phi_1 \land \cdots \land \Icbox{i} \phi_n) 
-\]
-\[
-\downarrow x.  (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
-  (\downarrow x. \phi_1 \land \cdots \land \downarrow x. \phi_n) 
-\]
-\[
-@ n (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
-  (@ n \phi_1 \land \cdots \land @ n \phi_n) 
-\]
-\[
-@ n (\phi_1 \lor \cdots \lor \phi_n) \Rightarrow 
-  (@ n \phi_1 \lor \cdots \lor @ n \phi_n) 
-\]
+-- Negation normal form: like negation normal form for modal logic,
+-- except for the case that we also apply the following rules:
+-- \[ 
+-- A (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
+--   (A \phi_1 \land \cdots \land A \phi_n) 
+-- \]
+-- \[ 
+-- \Ibox{i} (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
+--   (\Ibox{i} \phi_1 \land \cdots \land \Ibox{i} \phi_n) 
+-- \]
+-- \[
+-- \Icbox{i} (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
+--   (\Icbox{i} \phi_1 \land \cdots \land \Icbox{i} \phi_n) 
+-- \]
+-- \[
+-- \downarrow x.  (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
+--   (\downarrow x. \phi_1 \land \cdots \land \downarrow x. \phi_n) 
+-- \]
+-- \[
+-- @ n (\phi_1 \land \cdots \land \phi_n) \Rightarrow 
+--   (@ n \phi_1 \land \cdots \land @ n \phi_n) 
+-- \]
+-- \[
+-- @ n (\phi_1 \lor \cdots \lor \phi_n) \Rightarrow 
+--   (@ n \phi_1 \lor \cdots \lor @ n \phi_n) 
+-- \]
 
-\begin{code}
-nnf :: Form -> [Form]
+nnf :: Form -> [Form] -- TODO Form
 nnf (Bool True) = []
 nnf (Neg (Bool True)) = [Bool False]
 nnf (Bool False) = [Bool False]
@@ -208,19 +160,12 @@ nnf (Neg (At nom fm)) = map (\x -> (At nom x)) (nnf (Neg fm))
 nnf (Down v fm) = map (\x -> (Down v x)) (nnf fm)
 nnf (Neg (Down v fm)) = map (\x -> (Down v x)) (nnf (Neg fm))
 nnf (Neg (Neg fm)) = nnf fm
-\end{code}
 
-Put a list of formulas in negation normal form: 
-
-\begin{code}
+-- Put a list of formulas in negation normal form: 
 nnfs :: [Form] -> [Form]
 nnfs = concat . (map nnf)
-\end{code}
 
-Compress a formula by removing redundant occurrences of $A$, $E$,
-$@ n$. 
-
-\begin{code}
+-- Compress a formula by removing redundant occurrences of $A$, $E$, $@ n$. 
 compress :: Form -> Form 
 compress (At _ (At n fm)) = compress (At n fm)
 compress (At k fm) = At k (compress fm) 
@@ -235,15 +180,10 @@ compress (Box rel fm) = Box rel (compress fm)
 compress (Dia rel fm) = Dia rel (compress fm) 
 compress (Down v fm) = Down v (compress fm) 
 compress fm          = fm
-\end{code}
 
-\begin{code}
 nf :: Form -> [Form]
 nf fm = map compress (nnf fm)
-\end{code}
 
-\begin{code}
 separate :: Show a => String -> [a] -> String
 separate _ [] = ""
 separate s os = foldl1 (\a1 a2 -> (a1 ++ s ++ a2)) $ map show os
-\end{code}

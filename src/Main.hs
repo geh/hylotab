@@ -1,7 +1,3 @@
-This module contains the code for stand-alone use. 
-Module declaration: 
-
-\begin{code}
 module Main
 
 where 
@@ -16,12 +12,7 @@ import Data.Unique
 import Char(isDigit)
 import Data.Version        ( showVersion )
 import Paths_hylotab ( version )
-\end{code}
 
-The imports \verb^Exception^, \verb^Concurrent^, 
-\verb^Dynamic^, \verb^Unique^ are used by the function \verb^timeout^. 
-
-\begin{code}
 data TimeOut = TimeOut Unique
 
 timeOutTc :: TyCon
@@ -63,20 +54,11 @@ timeout secs action on_timeout =
             )
          )
 	}
-\end{code}
 
-Information banner for cases where the {\em hylotab}\/ command is
-invoked without command line arguments.
-
-\begin{code}
 showInfo :: IO ()
 showInfo = putStrLn ("HyLoTab " ++ showVersion version ++ ": no input file.\n" ++
 		     "Usage: `--help' option gives basic information.\n")
-\end{code}
 
-Help on usage: 
-
-\begin{code}
 showHelp :: IO ()
 showHelp = putStrLn ("Usage: \n" ++
  "  hylotab [SATOPTION] [FRAMEOPTION] [-t TIMEOUT]... FILE\n\n" ++
@@ -92,26 +74,17 @@ showHelp = putStrLn ("Usage: \n" ++
  "  hylotab -refl -trans form1  (idem) \n" ++
  "  hylotab --min -kt form1     (satisfy form1 in minimal refl model)\n" ++
  "  hylotab --min -refl form1   (idem)\n\n")
-\end{code}
 
-List of frame options: 
-
-\begin{code}
 frameOptions :: [String] 
 frameOptions = ["-trans", "-k4", "-intrans", "-refl", "-kt", "-irrefl", 
                 "-symm", "-kb", "-asymm", "-s4", "-kt4", "-s5", 
                 "-serial", "-kd", "-euclid", "-k5", "-kdb", "-kd4", 
                 "-kd5", "-k45", "-kd45", "-kb4", "-ktb", "-antisymm"]
-\end{code}
 
-\begin{code}
 topoOptions :: [String] 
 topoOptions = ["-t0","-t1"]
-\end{code}
 
-Converting an option to the corresponding formula: 
 
-\begin{code}
 option2form :: String -> Form 
 option2form "-trans"    = trans
 option2form "-k4"       = k4 
@@ -138,23 +111,12 @@ option2form "-kb4"      = kb4
 option2form "-ktb"      = ktb
 option2form "-antisymm" = antisymm
 option2form _           = error "option2form"
-\end{code}
 
-
-\begin{code}
 option2TopoMd :: String -> TopoMode
 option2TopoMd "-t0" = TopoT0
 option2TopoMd "-t1" = TopoT1
 option2TopoMd _     = error "option2TopoMd"
-\end{code}
 
-Parse the command line arguments. Return of \verb^[]^ indicates error.
-If no error occurs, the return is of the form \verb^[(md,fs,name)]^, 
-where \verb^md^ indicates the mode in which the satisfaction engine 
-gets called, the value of \verb^fs^ lists the frame conditions, and the 
-value of \verb^name^ gives the filename. 
-
-\begin{code}
 parseArgs :: [String] -> [(Mode,TopoMode,Integer,[Form],String)]
 -- mode , topological mode, timeout, axiom formulas, input file
 parseArgs args = parseArgs' args (Extend,NoTopo,0,[])
@@ -175,14 +137,8 @@ parseArgs' (arg:args) (md,topoMd,t,flist)
   | elem arg frameOptions = parseArgs' args (md,topoMd,t,((option2form arg):flist))
   | elem arg topoOptions  = parseArgs' args (md,(option2TopoMd arg),t,(s4:flist))  -- add topological mode and force S4
   | otherwise             = []
-\end{code}
 
 
-The function \verb^main^ parses the command line and, if all goes well, 
-calls the generic satisfaction function in the appropriate way for the 
-formula read from the named file. 
-
-\begin{code}
 main :: IO ()
 main = do { 
 	   args <- getArgs;
@@ -206,6 +162,4 @@ main = do {
                            else (genSat md fs form)
                         }
           }
-\end{code}
-
 
