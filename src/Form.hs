@@ -6,7 +6,8 @@ RelSymbol(..), inv,
 StateVar(..),
 Id, Rel, Nom(..),
 flattenConj , flattenDisj, fuseLists, disjList, nnf, nnfs, compress, nf,
-defaultRel
+defaultRel,
+parse
 )
 
 where
@@ -17,6 +18,9 @@ import HyLo.Signature.Simple( PropSymbol(..),
                               NomSymbol(..),
                               RelSymbol(..), inv,
                               StateVar(..))
+
+import qualified HyLo.InputFile as InputFile
+import qualified HyLo.Formula as F
 
 
 type Id   = Int
@@ -69,6 +73,35 @@ instance Show Form where
    show (Dia name f)        = "<" ++ show name ++ ">" ++ show f
    show (At nom f)          = '@': show nom ++ show f
    show (Down i f)          = "D" ++ show i ++ "." ++ show f
+
+
+parse :: String -> Form
+parse = convert . InputFile.parse
+
+convert :: [F.Formula NomSymbol PropSymbol RelSymbol StateVar] -> Form
+convert fs = conv_ $ foldr (\f1 f2 -> f1 F.:&: f2) F.Top fs
+
+conv_ :: F.Formula NomSymbol PropSymbol RelSymbol StateVar -> Form
+conv_ F.Top = Bool True
+conv_ F.Bot = Bool False
+conv_ (F.Prop p) = Prop p
+conv_ (F.Nom n) = Nom (C n)
+conv_ (F.SVar v) = Nom (V v)
+conv_ (F.Neg f) = Neg $ conv_ f
+conv_ (f1 F.:&: f2) = Conj $ flattenConj [(conv_ f1),(conv_ f2)]
+conv_ (f1 F.:|: f2) = Disj $ flattenDisj [(conv_ f1),(conv_ f2)]
+conv_ (f1 F.:-->: f2) = Impl (conv_ f1) (conv_ f2)
+conv_ (f1 F.:<-->: f2) = Conj [Impl cf1 cf2, Impl cf2 cf1] where cf1 = conv_ f1 ; cf2 = conv_ f2
+conv_ (F.Diam r f) = Dia r (conv_ f)
+conv_ (F.Box r f) = Box r (conv_ f)
+conv_ (F.At n f) = At (C n) (conv_ f)
+conv_ (F.Atv v f) = At (V v) (conv_ f)
+conv_ (F.A f) = A (conv_ f)
+conv_ (F.E f) = E (conv_ f)
+conv_ (F.D _) = error "not implemented"
+conv_ (F.B _) = error "not implemented"
+conv_ (F.Down v f) = Down v (conv_ f)
+
 
 flattenConj :: [Form] -> [Form]
 flattenConj []                = []

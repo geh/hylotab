@@ -1,8 +1,6 @@
 module Hylotab where 
-import List 
+import Data.List 
 import Form
-import qualified Parser as P
-import qualified HyLo.InputFile.Lexer as L
 import Control.Monad(when)
 
 type Index    = Int
@@ -877,37 +875,34 @@ extract node =
 -- To define functions for these, it is convenient to use 
 -- a function for converting strings to formulas: 
 
-str2form :: String -> Form 
-str2form = P.parse . L.lexify
-
 -- Here are the definitions of a number of frame classes
 trans, k4, intrans, refl, kt, irrefl, symm     :: Form
 kb, asymm, s4, kt4, s5, serial, kd, euclid, k5 :: Form
 kdb, kd4, kd5, k45, kd45, kb4, ktb, antisymm   :: Form
-trans     = str2form "begin down x1 . [][]<->x1 end"
+trans     = parse "begin down x1 . [][]<->x1 end"
 k4        = trans
-intrans   = str2form "begin down x1 . [][][-]-x1 end"
-refl      = str2form "begin down x1 . <>x1 end"
+intrans   = parse "begin down x1 . [][][-]-x1 end"
+refl      = parse "begin down x1 . <>x1 end"
 kt        = refl
-irrefl    = str2form "begin down x1 . []-x1 end"
-symm      = str2form "begin down x1 . []<>x1 end"
+irrefl    = parse "begin down x1 . []-x1 end"
+symm      = parse "begin down x1 . []<>x1 end"
 kb        = symm
-asymm     = str2form "begin down x1 . [][]-x1 end"
-s4        = str2form "begin down x1 . (<>x1 & [][] <->x1) end"
+asymm     = parse "begin down x1 . [][]-x1 end"
+s4        = parse "begin down x1 . (<>x1 & [][] <->x1) end"
 kt4       = s4
-s5        = str2form "begin down x1 . ((<>x1) & ([]<>x1) & ([][]<->x1)) end"
-serial    = str2form "begin <>true end"
+s5        = parse "begin down x1 . ((<>x1) & ([]<>x1) & ([][]<->x1)) end"
+serial    = parse "begin <>true end"
 kd        = serial
-euclid    = str2form "begin down x1 . [] down x2 . @ x1 []<>x2 end"
+euclid    = parse "begin down x1 . [] down x2 . @ x1 []<>x2 end"
 k5        = euclid 
-kdb       = str2form "begin (<>true & down x1 . []<->x1) end"
-kd4       = str2form "begin (<>true & down x1 . [][]<->x1) end"
-kd5       = str2form "begin (<>true & down x1 . [] down x2 . @ x1 []<>x2) end"
-k45       = str2form "begin down x1 . x1([][]<->1 & [] down x2 . @ x1 []<>x2) end"
-kd45      = str2form "begin down x1 . ((<>true) & ([][]<->x1) & ([] down x2 . @ x1 []<>x2)) end"
-kb4       = str2form "begin down x1 . ([]<>x1 & [][] <->x1) end"
-ktb       = str2form "begin down x1 . (<>x1 & []<>x1) end"
-antisymm  = str2form "begin down x1 . [] down x2 . [] (x1 -> x2) end"
+kdb       = parse "begin (<>true & down x1 . []<->x1) end"
+kd4       = parse "begin (<>true & down x1 . [][]<->x1) end"
+kd5       = parse "begin (<>true & down x1 . [] down x2 . @ x1 []<>x2) end"
+k45       = parse "begin down x1 . x1([][]<->1 & [] down x2 . @ x1 []<>x2) end"
+kd45      = parse "begin down x1 . ((<>true) & ([][]<->x1) & ([] down x2 . @ x1 []<>x2)) end"
+kb4       = parse "begin down x1 . ([]<>x1 & [][] <->x1) end"
+ktb       = parse "begin down x1 . (<>x1 & []<>x1) end"
+antisymm  = parse "begin down x1 . [] down x2 . [] (x1 -> x2) end"
 
 
 -- Convert formulas to test satisfiability on topological spaces with t0 and t1 axioms

@@ -279,7 +279,7 @@ runWithParams par =
                         hSetBuffering stdin LineBuffering
                         getContents
 
-     f <- str2form <$> maybe fromStdIn readFile (filename par)
+     f <- parse <$> maybe fromStdIn readFile (filename par)
      --
      let f2 = case topomode par of
                TopoT0 -> convertT0 f
