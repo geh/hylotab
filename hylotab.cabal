@@ -1,7 +1,8 @@
 Name:                hylotab
-Version:             1.0-unofficial
+Version:             1.1
 Description:         Tableau based theorem prover for hybrid logics
 License:             GPL
+License-file:        LICENSE
 Author:              Jan van Eijck , Guillaume Hoffmann
 Maintainer:          guillaume.hoffmann@loria.fr
 Build-Depends:       base >= 3, base < 4,
@@ -9,7 +10,7 @@ Build-Depends:       base >= 3, base < 4,
                      filepath > 1, filepath <= 2,
                      directory > 1, directory <= 2,
                      array < 1,
-                     hylolib == 1.1-devel-ghc608
+                     hylolib >= 1.1
 Executable:          hylotab
 Main-is:             Main.hs
 hs-source-dirs:      src
