@@ -3,8 +3,7 @@ module Form
 Form(..),  PropSymbol(..),
 NomSymbol(..),
 RelSymbol(..), inv,
-StateVar(..),
-Id, Rel, Nom(..),
+Id, Rel,
 flattenConj , flattenDisj, fuseLists, disjList, nnf, nnfs, compress, nf,
 defaultRel,
 parse
@@ -16,8 +15,7 @@ import Data.List
 
 import HyLo.Signature.Simple( PropSymbol(..),
                               NomSymbol(..),
-                              RelSymbol(..), inv,
-                              StateVar(..))
+                              RelSymbol(..), inv)
 
 import qualified HyLo.InputFile as InputFile
 import qualified HyLo.Formula as F
@@ -29,21 +27,9 @@ type Rel  = Int
 defaultRel :: RelSymbol
 defaultRel = RelSymbol 1
 
--- Nominals can be constants, new parameters (constant nominals added
--- during the tableau development process), or variables.
-data Nom =   C NomSymbol
-           | N NomSymbol
-           | V StateVar
-           deriving (Eq,Ord)
-
-instance Show Nom where 
-   show (C n) = show n
-   show (V n) = show n
-   show (N n) = show n ++ "_"
-
 data Form =  Bool Bool
            | Prop PropSymbol
-           | Nom  Nom
+           | Nom  NomSymbol
            | Neg  Form
            | Conj [Form]
            | Disj [Form]
@@ -52,8 +38,8 @@ data Form =  Bool Bool
            | E    Form
            | Box  RelSymbol Form
            | Dia  RelSymbol Form
-           | At   Nom Form
-           | Down StateVar Form
+           | At   NomSymbol Form
+           | Down NomSymbol Form
      deriving (Eq,Ord)
 
 instance Show Form where 
@@ -76,17 +62,16 @@ instance Show Form where
 
 
 parse :: String -> Form
-parse = convert . InputFile.parse
+parse = convert . InputFile.parseOldFormat
 
-convert :: [F.Formula NomSymbol PropSymbol RelSymbol StateVar] -> Form
+convert :: [F.Formula NomSymbol PropSymbol RelSymbol] -> Form
 convert fs = conv_ $ foldr (\f1 f2 -> f1 F.:&: f2) F.Top fs
 
-conv_ :: F.Formula NomSymbol PropSymbol RelSymbol StateVar -> Form
+conv_ :: F.Formula NomSymbol PropSymbol RelSymbol -> Form
 conv_ F.Top = Bool True
 conv_ F.Bot = Bool False
 conv_ (F.Prop p) = Prop p
-conv_ (F.Nom n) = Nom (C n)
-conv_ (F.SVar v) = Nom (V v)
+conv_ (F.Nom n) = Nom n
 conv_ (F.Neg f) = Neg $ conv_ f
 conv_ (f1 F.:&: f2) = Conj $ flattenConj [(conv_ f1),(conv_ f2)]
 conv_ (f1 F.:|: f2) = Disj $ flattenDisj [(conv_ f1),(conv_ f2)]
@@ -94,8 +79,7 @@ conv_ (f1 F.:-->: f2) = Impl (conv_ f1) (conv_ f2)
 conv_ (f1 F.:<-->: f2) = Conj [Impl cf1 cf2, Impl cf2 cf1] where cf1 = conv_ f1 ; cf2 = conv_ f2
 conv_ (F.Diam r f) = Dia r (conv_ f)
 conv_ (F.Box r f) = Box r (conv_ f)
-conv_ (F.At n f) = At (C n) (conv_ f)
-conv_ (F.Atv v f) = At (V v) (conv_ f)
+conv_ (F.At n f) = At n (conv_ f)
 conv_ (F.A f) = A (conv_ f)
 conv_ (F.E f) = E (conv_ f)
 conv_ (F.D _) = error "not implemented"

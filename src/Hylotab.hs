@@ -4,7 +4,7 @@ import Form
 import Control.Monad(when)
 
 type Index    = Int
-type Domain   = [Nom]
+type Domain   = [NomSymbol]
 
 add :: (Eq a) => a -> [a] -> [a]
 add x xs = if elem x xs then xs else (x:xs)
@@ -12,7 +12,7 @@ add x xs = if elem x xs then xs else (x:xs)
 
 -- collect the constant nominals and the free occurrences of
 -- variable nominals from a formula or a formula list. 
-nomsInForm :: Form -> [Nom]
+nomsInForm :: Form -> [NomSymbol]
 nomsInForm (Bool _)       = []
 nomsInForm (Prop _)       = []
 nomsInForm (Nom nom)      = [nom]
@@ -25,15 +25,15 @@ nomsInForm (E f)          = nomsInForm f
 nomsInForm (Box _ f)      = nomsInForm f
 nomsInForm (Dia _ f)      = nomsInForm f
 nomsInForm (At nom f)     = add nom (nomsInForm f)
-nomsInForm (Down x f)     = filter (/= (V x)) (nomsInForm f)
+nomsInForm (Down x f)     = filter (/= x) (nomsInForm f)
 
-nomsInForms :: [Form] -> [Nom]
+nomsInForms :: [Form] -> [NomSymbol]
 nomsInForms = nub . concat. map nomsInForm 
 
-type Subst = (Nom,Nom)
+type Subst = (NomSymbol,NomSymbol)
 
 -- Application of a substitution to a nominal:
-appNom :: Subst -> Nom -> Nom 
+appNom :: Subst -> NomSymbol -> NomSymbol
 appNom (n,m) nom = if n == nom then m else nom 
 
 -- Application of a substitution to a domain. Note that the substitution
@@ -43,15 +43,15 @@ appDomain :: Subst -> Domain -> Domain
 appDomain = map . appNom
 
 -- Application of a substitution to a list of (Nom,Nom) pairs:
-appNNs :: Subst -> [(Nom,Nom)] -> [(Nom,Nom)]
+appNNs :: Subst -> [(NomSymbol,NomSymbol)] -> [(NomSymbol,NomSymbol)]
 appNNs b = map (\ (n,m) -> (appNom b n, appNom b m))
 
 -- Application of a substitution to a list of (Nom,Rel,Nom) triples: 
-appNRNs :: Subst -> [(Nom,Rel,Nom)] -> [(Nom,Rel,Nom)]
+appNRNs :: Subst -> [(NomSymbol,Rel,NomSymbol)] -> [(NomSymbol,Rel,NomSymbol)]
 appNRNs b = map (\ (n,r,m) -> (appNom b n, r, appNom b m))
 
 -- Application of a substitution to a list of (Nom,PropName) pairs: 
-appNPs :: Subst -> [(Nom,PropSymbol)] -> [(Nom,PropSymbol)]
+appNPs :: Subst -> [(NomSymbol,PropSymbol)] -> [(NomSymbol,PropSymbol)]
 appNPs b = map (\ (n,name) -> (appNom b n, name))
 
 -- Application of a substitution to a formula or a formula list.  
@@ -71,16 +71,13 @@ appF b (E f)           = E (appF b f)
 appF b (Box r f)       = Box r (appF b f)
 appF b (Dia r f)       = Dia r (appF b f)
 appF b (At n f)        = At (appNom b n) (appF b f)
-appF (C n,nom) (Down m f) = Down m (appF (C n,nom) f) 
-appF (N n,nom) (Down m f) = Down m (appF (N n,nom) f) 
-appF (V n,nom) (Down m f) | n == m    = Down m f
-                          | otherwise = Down m (appF (V n,nom) f) 
+appF b (Down n f)      = Down (appNom b n) (appF b f) 
 
 appFs :: Subst -> [Form] -> [Form]
 appFs = map . appF 
 
 -- Application of a substitution to a list of (Nom,Rel,Form) triples: 
-appNRFs :: Subst -> [(Nom,Rel,Form)] -> [(Nom,Rel,Form)]
+appNRFs :: Subst -> [(NomSymbol,Rel,Form)] -> [(NomSymbol,Rel,Form)]
 appNRFs b = map (\ (n,r,f) -> (appNom b n, r, appF b f))
 
 
@@ -89,25 +86,31 @@ appNRFs b = map (\ (n,r,f) -> (appNom b n, r, appF b f))
                                                -- A node of a tableau consists of 
 data Node = Nd {   idx :: Index,               -- a tableau index (needed to generate fresh tableau parameters),
                    dom :: Domain,              -- a domain (all nominals occurring at the node),
-                  neqs :: [(Nom,Nom)],         -- a list of nominal pairs to represent the n != m
+                  neqs :: [(NomSymbol,NomSymbol)],
+                                               -- a list of nominal pairs to represent the n != m
                                                --       constraints on the node,
-                  accs :: [(Nom,Rel,Nom)],     -- a list of (n,i,m) triples to represent the n<Ri>m 
+                  accs :: [(NomSymbol,Rel,NomSymbol)],
+                                               -- a list of (n,i,m) triples to represent the n<Ri>m 
                                                --       accessibilities on the node 
                    ufs :: [Form],              -- a list of formulas to represent 
                                                --       the A formulas that have been applied to 
                                                --       all nominals in the domain of the node 
                                                --       (the universal constraints of the node), 
-                 boxes :: [(Nom,Rel,Form)],    -- a list of (n,i,phi) triples to represent 
+                 boxes :: [(NomSymbol,Rel,Form)],
+                                               -- a list of (n,i,phi) triples to represent 
                                                --       the (@n [i] phi) formulas of the node that have been combined
                                                --       with all the (n<i>m) accessibilities on the node (the boxed constraints
                                                --       of the node)
-                cboxes :: [(Nom,Rel,Form)],    -- a list of (n,i,phi) triples to represent 
+                cboxes :: [(NomSymbol,Rel,Form)],
+                                               -- a list of (n,i,phi) triples to represent 
                                                --       the (@n [-i] phi) formulas of the node that have
                                                --       been combined with all the (m<i>n) accessibilities on the node
                                                --       (the converse boxed constraints of the node),
-                   pos :: [(Nom,PropSymbol)],  -- a list of (n,i) pairs to represent the 
+                   pos :: [(NomSymbol,PropSymbol)],
+                                               -- a list of (n,i) pairs to represent the 
                                                --       positive atom attributions (@ n p_i) on the node,
-                   neg :: [(Nom,PropSymbol)],  -- a list of (n,i) pairs to represent the 
+                   neg :: [(NomSymbol,PropSymbol)],
+                                               -- a list of (n,i) pairs to represent the 
                                                --       negative atom attributions (@ n - p_i) on the node,
                  forms :: [Form]               -- a list of pending formulas at the node (these are the formulas 
                                                --       yet to be treated by the proof engine). 
@@ -206,7 +209,7 @@ getBool _              = error "error getBool"
 -- of a propositional atom) at a nominal n to a pair consisting of the
 -- n and the name of the atom.
 
-nf2np :: Nom -> Form -> (Nom,PropSymbol)
+nf2np :: NomSymbol -> Form -> (NomSymbol,PropSymbol)
 nf2np nom (Prop name)       = (nom,name)
 nf2np nom (Neg (Prop name)) = (nom,name)
 nf2np _ _                   = error "error nf2np"
@@ -214,7 +217,7 @@ nf2np _ _                   = error "error nf2np"
 -- Function for converting a nominal m or negated nominal !m, at a 
 -- nominal n, to the pair (n,m). 
 
-nf2nn :: Nom -> Form -> (Nom,Nom)
+nf2nn :: NomSymbol -> Form -> (NomSymbol,NomSymbol)
 nf2nn n (Nom m)       = (n,m)
 nf2nn n (Neg (Nom m)) = (n,m) 
 nf2nn _ _             = error "error nf2nn"
@@ -222,7 +225,7 @@ nf2nn _ _             = error "error nf2nn"
 -- Function for getting the nominal out of a nominal formula, a negated 
 -- nominal formula, or an access formula 
 
-getNom :: Form -> Nom 
+getNom :: Form -> NomSymbol 
 getNom (Nom nom)                      = nom
 getNom (Neg (Nom nom))                = nom
 getNom (Dia _ (Nom nom))              = nom
@@ -269,12 +272,12 @@ components _                  = error "error components"
 
 -- Located components of a (non-literal) formula: 
 
-lcomponents :: Nom -> Form -> [Form]
+lcomponents :: NomSymbol -> Form -> [Form]
 lcomponents nom f = [At nom f' | f' <- components f ]
 
 -- For label formulas, the following function returns the label: 
 
-getLabel :: Form -> Nom 
+getLabel :: Form -> NomSymbol
 getLabel (At nom _)       = nom
 getLabel (Neg (At nom _)) = nom
 getLabel _                = error "error getLabel"
@@ -282,9 +285,9 @@ getLabel _                = error "error getLabel"
 -- For binder formulas, the following function returns the binder: 
 
 binder :: Form -> Id 
-binder (Down (StateVar x) _)       = x
-binder (Neg (Down (StateVar x) _)) = x
-binder _                           = error "error binder"
+binder (Down (X x) _)       = x
+binder (Neg (Down (X x) _)) = x
+binder _                    = error "error binder"
 
 -- Check a list of formulas for nominal contradiction. 
 
@@ -534,7 +537,7 @@ step node
 -- of pending formulas.
 
   | isE   f = let 
-                n      = N (NomSymbol (idx node))
+                n      = N (idx node)
                 dom'   = add n (dom node)
                 ls     = lcomponents n f
                 us     = [ At n g | g <- (ufs node) ]
@@ -589,7 +592,7 @@ step node
   | isDiamond f && (not $ isInvRel f)
       =
              let 
-               n     = N (NomSymbol (idx node))
+               n     = N (idx node)
                idx'  = succ $ idx node
                r     = getRel f
                accs' = (nom,r,n):(accs node)
@@ -612,7 +615,7 @@ step node
   | isDiamond f && (isInvRel f)
       =
              let 
-               n      = N (NomSymbol (idx node))
+               n      = N (idx node)
                idx'   = succ $ idx node
                r      = getRel f
                accs'  = (n,r,nom):(accs node)
@@ -645,7 +648,7 @@ step node
             = let 
                 x   = binder f
                 [g] = components f
-                f'  = At nom (appF (V (StateVar x),nom) g)
+                f'  = At nom (appF (X x,nom) g)
                 fs' = add f' fs 
               in 
     [node{forms=fs'}]
@@ -717,7 +720,7 @@ develop = expandN
 -- we should check carefully whether this disturbs our constraints
 -- invariant. The following functions take care of this:
 
-noAccTo, noAccFrom :: [(Nom,Rel,Nom)] -> Nom -> Rel -> Bool
+noAccTo, noAccFrom :: [(NomSymbol,Rel,NomSymbol)] -> NomSymbol -> Rel -> Bool
 noAccTo   accs_ m r = null [ (k,r,m) | (k,r',m') <- accs_, r==r', m==m' ]
 noAccFrom accs_ m r = null [ (m,r,k) | (m',r',k) <- accs_, r==r', m==m' ]
 
@@ -811,20 +814,24 @@ cautiousStep node
 
 initTab :: Form  -> [Form] -> Tableau 
 initTab form props = 
-   [Nd {idx = 1,
+   [Nd {idx = 1 + newIdx,
         dom = dom',
         neqs = [], accs = [], ufs = [],
         boxes = [], cboxes = [], pos = [],
         neg = [], forms= forms'
        }
    ]
-  where nom  = (N (NomSymbol 0))
-        dom' =  nom : (nomsInForms (form:props))
-        forms' = [At nom form] ++
+  where noms = nomsInForms (form:props)
+        newIdx = case noms of
+                   [] -> 0
+                   _  -> 1 + ( maximum [ n | (N n)  <- noms] )
+        newNom = N newIdx
+        dom' =  newNom : (nomsInForms (form:props))
+        forms' = [At newNom form] ++
                   case props of
                    []     -> []
-                   [prop] -> [At nom (A prop)]
-                   _      -> [At nom (A (Conj props))]
+                   [prop] -> [At newNom (A prop)]
+                   _      -> [At newNom (A (Conj props))]
 
 
 -- Cautious expansion of a tableau:
