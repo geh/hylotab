@@ -27,7 +27,8 @@ type Rel  = Int
 defaultRel :: RelSymbol
 defaultRel = RelSymbol 1
 
-data Form =  Bool Bool
+data Form =  Top
+           | Bot
            | Prop PropSymbol
            | Nom  NomSymbol
            | Neg  Form
@@ -43,8 +44,8 @@ data Form =  Bool Bool
      deriving (Eq,Ord)
 
 instance Show Form where 
-   show (Bool True)         = "T"
-   show (Bool False)        = "F"
+   show Top                 = "T"
+   show Bot                 = "F"
    show (Prop i)            = show i
    show (Nom i)             = show i
    show (Neg f)             = '-' : show f
@@ -68,8 +69,8 @@ convert :: [F.Formula NomSymbol PropSymbol RelSymbol] -> Form
 convert fs = conv_ $ foldr (\f1 f2 -> f1 F.:&: f2) F.Top fs
 
 conv_ :: F.Formula NomSymbol PropSymbol RelSymbol -> Form
-conv_ F.Top = Bool True
-conv_ F.Bot = Bool False
+conv_ F.Top = Top
+conv_ F.Bot = Bot
 conv_ (F.Prop p) = Prop p
 conv_ (F.Nom n) = Nom n
 conv_ (F.Neg f) = Neg $ conv_ f
@@ -116,7 +117,7 @@ fuseLists xs@(x:xs') ys@(y:ys') =
 -- conjunction of formulas. 
 
 disjList :: [Form] -> [Form]
-disjList []   = [Bool False]
+disjList []   = [Bot]
 disjList [fm] = [fm]
 disjList (fm_:fms_) = map (disj fm_) (disjList fms_)
   where
@@ -153,10 +154,10 @@ disjList (fm_:fms_) = map (disj fm_) (disjList fms_)
 -- \]
 
 nnf :: Form -> [Form] -- TODO Form
-nnf (Bool True) = []
-nnf (Neg (Bool True)) = [Bool False]
-nnf (Bool False) = [Bool False]
-nnf (Neg (Bool False)) = []
+nnf Top = []
+nnf (Neg Top) = [Bot]
+nnf Bot = [Bot]
+nnf (Neg Bot) = []
 nnf (Nom nom) = [Nom nom]
 nnf (Neg (Nom nom)) = [Neg (Nom nom)]
 nnf (Prop prop) = [Prop prop]

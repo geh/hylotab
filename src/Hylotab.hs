@@ -13,7 +13,8 @@ add x xs = if elem x xs then xs else (x:xs)
 -- collect the constant nominals and the free occurrences of
 -- variable nominals from a formula or a formula list. 
 nomsInForm :: Form -> [NomSymbol]
-nomsInForm (Bool _)       = []
+nomsInForm Top            = []
+nomsInForm Bot            = []
 nomsInForm (Prop _)       = []
 nomsInForm (Nom nom)      = [nom]
 nomsInForm (Neg f)        = nomsInForm f
@@ -59,7 +60,8 @@ appNPs b = map (\ (n,name) -> (appNom b n, name))
 -- variables of a formula
 
 appF :: Subst -> Form -> Form 
-appF _ (Bool tv)       = (Bool tv)
+appF _ Top             = Top
+appF _ Bot             = Bot
 appF _ (Prop p)        = (Prop p) 
 appF b (Nom nom)       = (Nom (appNom b nom))
 appF b (Neg f)         = Neg (appF b f)
@@ -169,10 +171,11 @@ isLabel (At _ _)         = True
 isLabel (Neg (At _ _))   = True
 isLabel _                = False 
 
-isBool,isPlit, isNlit :: Form -> Bool
-isBool (Bool _)         = True
-isBool (Neg (Bool _))   = True 
-isBool _                = False 
+isTrue,isFalse,isPlit, isNlit :: Form -> Bool
+isTrue Top              = True
+isTrue _                = False
+isFalse Bot             = True
+isFalse _               = False
 isPlit (Prop _)         = True 
 isPlit _                = False
 isNlit (Neg (Prop _))   = True 
@@ -199,11 +202,6 @@ isInvRel (Dia (InvRelSymbol _) _)       = True
 isInvRel (Neg (Box (InvRelSymbol _) _)) = True
 isInvRel (Neg (Dia (InvRelSymbol _) _)) = True
 isInvRel f                              = error $ "error isInvRel: " ++ show f
-
-getBool :: Form -> Bool
-getBool (Bool b)       = b
-getBool (Neg (Bool b)) = not b
-getBool _              = error "error getBool"
 
 -- Function for converting a literal (a propositional atom or a negation
 -- of a propositional atom) at a nominal n to a pair consisting of the
@@ -337,9 +335,8 @@ step node | null (forms node) = check node
 -- remove it if it is the constant True, otherwise close the node: 
 
 step node 
-  | isBool f = if getBool f 
-               then [node{forms=fs}]
-               else []
+  | isTrue  f = [node{forms=fs}]
+  | isFalse f = []
 
 -- The list of pending formulas starts with a propositional literal:
 -- check for closure; if the node does not close, then add the literal to
