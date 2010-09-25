@@ -13,8 +13,6 @@ import System.Exit         ( exitWith, ExitCode(ExitFailure) )
 
 import System.Console.GetOpt ( OptDescr(..), ArgDescr(..), ArgOrder(..),
                                getOpt, usageInfo )
-import System.Directory      ( getHomeDirectory, doesFileExist )
-import System.FilePath       ( (</>) )
 import System.Environment    ( getArgs, getProgName )
 import System.CPUTime( getCPUTime )
 import System.Timeout ( timeout )
@@ -134,47 +132,11 @@ p ?-> m = \s -> if (not $ null s) && p s
 
 getParams :: IO (Either ParsingErrMsg Params)
 getParams =
-    do let clp_0 = defaultParams
-       m_rcfile <- findRc
-       parse_clp_1 <- case m_rcfile of
-                        Nothing -> return $ return clp_0
-                        Just f  -> do rc_args <- words <$> readFile f
-                                      return $  parseCmds rc_args clp_0
-                                              `catchError`
-                                                (\e -> fail $ f ++ ":\n" ++ e)
-       --
-       cmdline_args   <- getArgs
-       --
-       return $ do clp_1 <- parse_clp_1
-                   parseCmds cmdline_args clp_1
-
-
-rcfile :: FilePath
-rcfile = ".hylotabrc"
-
-
-findRc :: IO (Maybe FilePath)
-findRc =
-    do existsInCurrent <- doesFileExist rcfile
-       if existsInCurrent
-         then return (Just rcfile)
-         else do
-             home <- getHomeDirectory
-             let inHome = home </> rcfile
-             --
-             existsInHome <- doesFileExist inHome
-             if existsInHome then return (Just inHome) else return Nothing
-
-
+    do cmdline_args <- getArgs
+       return $ parseCmds cmdline_args defaultParams
 
 usage :: String -> String
-usage hdr = unlines [
-    usageInfo hdr options,
-    "",
-    "If a file called `" ++  "." </> rcfile ++ "' or `" ++ "~" </> rcfile
-    ++ "' exists, it will be scanned for arguments first"
-    ]
-
+usage hdr = usageInfo hdr options
 
 showInfo :: IO ()
 showInfo = putStrLn ("HyLoTab " ++ showVersion version ++ ": no input file.\n" ++
@@ -268,7 +230,7 @@ runWithParams par =
 
 header :: String
 header = unlines ["Hylotab" ++ showVersion version,
-                  "J. van Eijck, G. Hoffmann. (c) 2002-2007."]
+                  "J. van Eijck, G. Hoffmann. (c) 2002-2010."]
 
 gpl_tag :: String
 gpl_tag = unlines [

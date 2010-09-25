@@ -56,7 +56,7 @@ instance Show Form where
    show (E f)               = 'E' : show f
    show (Box name f)        = "[" ++ show name ++ "]" ++ show f
    show (Dia name f)        = "<" ++ show name ++ ">" ++ show f
-   show (At nom f)          = '@': show nom ++ show f
+   show (At nom f)          = show nom ++ ":" ++ show f
    show (Down i f)          = "D" ++ show i ++ "." ++ show f
 
 
@@ -64,7 +64,7 @@ parse :: String -> Form
 parse = convert . InputFile.parseOldFormat
 
 convert :: [F.Formula NomSymbol PropSymbol RelSymbol] -> Form
-convert fs = conv_ $ foldr (\f1 f2 -> f1 F.:&: f2) F.Top fs
+convert fs = conv_ $ foldr1 (\f1 f2 -> f1 F.:&: f2) fs
 
 conv_ :: F.Formula NomSymbol PropSymbol RelSymbol -> Form
 conv_ F.Top = Top
@@ -183,7 +183,7 @@ nnf (Neg (Neg fm)) = nnf fm
 
 -- Put a list of formulas in negation normal form: 
 nnfs :: [Form] -> [Form]
-nnfs = concat . (map nnf)
+nnfs = concatMap nnf
 
 -- Compress a formula by removing redundant occurrences of $A$, $E$, $@ n$. 
 compress :: Form -> Form 
