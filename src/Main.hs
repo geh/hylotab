@@ -4,8 +4,6 @@ where
 
 import Form
 import Hylotab
-import Data.Dynamic
-import Data.Unique
 
 import Data.Version        ( showVersion )
 import Paths_hylotab ( version )
@@ -18,63 +16,19 @@ import System.Console.GetOpt ( OptDescr(..), ArgDescr(..), ArgOrder(..),
 import System.Directory      ( getHomeDirectory, doesFileExist )
 import System.FilePath       ( (</>) )
 import System.Environment    ( getArgs, getProgName )
-import System.FilePath(FilePath)
 import System.CPUTime( getCPUTime )
+import System.Timeout ( timeout )
 
 import Control.Monad.Error (MonadError(..))
 import Control.Applicative ( (<$>) )
 import Prelude hiding ( catch, log )
-import Control.Exception
-import Control.Concurrent
+import Control.Exception   ( catch, SomeException )
 import Control.Monad(unless)
-
-data TimeOut = TimeOut Unique
-
-timeOutTc :: TyCon
-timeOutTc = mkTyCon "TimeOut"
-
-instance Typeable TimeOut where
-  typeOf _ = mkTyConApp timeOutTc []
-
-timeout :: Integer -> IO a -> IO a -> IO a
-timeout secs action on_timeout =
-    let {
-         timeout_thread seconds parent i =
-         do {
-             threadDelay ((fromInteger seconds) * 1000000);
-             throwTo parent (DynException (toDyn (TimeOut i)))
-            }
-        } in
-   do {
-       parent  <- myThreadId;
-       i       <- newUnique;
-       block (do
-          timeoutThreadId <- forkIO (timeout_thread secs parent i);
-          catchDyn
-            ( unblock (
-                do {
-                   result <- action;
-                   killThread timeoutThreadId;
-                   return result;
-                   }
-              )
-            )
-            ( \exception ->
-                case exception of
-                    TimeOut u | u == i -> unblock on_timeout
-                    _     -> do {
-                                killThread timeoutThreadId;
-                                throwDyn exception
-                                }
-            )
-         )
-	}
-
 
 {- Command line parameters handling -}
 
 data Params = Params { expandmode :: Mode,
-                       maxtimeout :: Integer,
+                       maxtimeout :: Int,
                          showhelp :: Bool,
                         quietmode :: Bool,
                        frameconds :: [Form],
@@ -230,14 +184,15 @@ showInfo = putStrLn ("HyLoTab " ++ showVersion version ++ ": no input file.\n" +
 main :: IO ()
 main = do r <- runCmdLineVersion
                 `catch` \e -> do
-                    hPrint stderr (show e)
+                    let msg = show (e::SomeException)
+                    unless (msg == "ExitSuccess") $ hPrint stderr msg
                     exit r_RUNTIME_ERROR
           --
           case r of
-            Nothing        -> exit r_DID_NOT_RUN
-            Just (SAT _)   -> exit r_SAT
-            Just UNSAT     -> exit r_UNSAT
-            Just TIMEOUT   -> exit r_TIMEOUT
+            Nothing             -> exit r_DID_NOT_RUN
+            Just Nothing        -> exit r_TIMEOUT
+            Just (Just UNSAT)   -> exit r_UNSAT
+            Just (Just (SAT _)) -> exit r_SAT
     --
     where r_SAT           = 1
           r_UNSAT         = 2
@@ -248,7 +203,7 @@ main = do r <- runCmdLineVersion
 exit :: Int -> IO a
 exit = exitWith . ExitFailure
 
-runCmdLineVersion :: IO (Maybe SatFlag)
+runCmdLineVersion :: IO (Maybe (Maybe SatFlag))
 runCmdLineVersion =
     do p_clp <- getParams
        case p_clp of
@@ -268,7 +223,7 @@ runCmdLineVersion =
                         --
                         else Just <$> runWithParams clp
 
-runWithParams :: Params -> IO (SatFlag)
+runWithParams :: Params -> IO (Maybe SatFlag)
 runWithParams par =
  do  start <- getCPUTime
      --
@@ -295,15 +250,14 @@ runWithParams par =
      unless (null fcs) $ myPutStrLn $ "\nAxioms:\n{ " ++ show fcs ++ " }\n"
      --
      result <- if (not ((maxtimeout par) == 0))
-                then timeout (maxtimeout par)
+                then timeout (maxtimeout par * (10::Int)^(6::Int))
                              (genSat verbose md fcs f2)
-                             (return TIMEOUT)
-                else (genSat verbose md fcs f2)
+                else Just <$> genSat verbose md fcs f2
      --
      case result of
-        SAT nodes   ->  myPutStrLn $ "satisfiable:\n" ++ extract (head nodes)
-        UNSAT       ->  myPutStrLn "not satisfiable"
-        TIMEOUT     ->  myPutStrLn "TIMEOUT"
+        Nothing           ->  myPutStrLn "TIMEOUT"
+        Just UNSAT        ->  myPutStrLn "not satisfiable"
+        Just (SAT nodes)  ->  myPutStrLn $ "satisfiable:\n" ++ extract (head nodes)
      -- 
      end <- getCPUTime
      let elapsedTime = fromInteger (end - start) / 1000000000000.0

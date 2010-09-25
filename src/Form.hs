@@ -11,8 +11,6 @@ parse
 
 where
 
-import Data.List
-
 import HyLo.Signature.Simple( PropSymbol(..),
                               NomSymbol(..),
                               RelSymbol(..), inv)

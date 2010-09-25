@@ -979,5 +979,5 @@ genSat verbose Try    props form =
 
 
 
-data SatFlag = SAT Tableau | UNSAT | TIMEOUT
+data SatFlag = SAT Tableau | UNSAT
 
