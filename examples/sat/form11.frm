@@ -1,5 +1,3 @@
-{ grid: satisfiable }
-
 begin
 
 @ n1 -<>n1;

@@ -1,4 +1,3 @@
-{ unsatisfiable }
 begin
  <>p1;
  <>-p1;

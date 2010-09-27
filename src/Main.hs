@@ -2,11 +2,8 @@ module Main
 
 where 
 
-import Form
+import Form ( Form, parse )
 import Hylotab
-
-import Data.Version        ( showVersion )
-import Paths_hylotab ( version )
 
 import System.IO           ( hPrint, stderr, hSetBuffering, stdin, BufferMode(LineBuffering)) 
 import System.Exit         ( exitWith, ExitCode(ExitFailure) )
@@ -23,6 +20,85 @@ import Prelude hiding ( catch, log )
 import Control.Exception   ( catch, SomeException )
 import Control.Monad(unless)
 
+main :: IO ()
+main = do r <- runCmdLineVersion
+                `catch` \e -> do
+                    let msg = show (e::SomeException)
+                    unless (msg == "ExitSuccess") $ hPrint stderr msg
+                    exit r_RUNTIME_ERROR
+          --
+          case r of
+            Nothing             -> exit r_DID_NOT_RUN
+            Just Nothing        -> exit r_TIMEOUT
+            Just (Just UNSAT)   -> exit r_UNSAT
+            Just (Just (SAT _)) -> exit r_SAT
+    --
+    where r_SAT           = 1
+          r_UNSAT         = 2
+          r_TIMEOUT       = 3
+          r_DID_NOT_RUN   = 10
+          r_RUNTIME_ERROR = 13
+
+exit :: Int -> IO a
+exit = exitWith . ExitFailure
+
+runCmdLineVersion :: IO (Maybe (Maybe SatFlag))
+runCmdLineVersion =
+    do p_clp <- getParams
+       case p_clp of
+         Left  err -> do putStrLn header
+                         putStrLn err
+                         progName <- getProgName
+                         putStrLn $ "Try `" ++ progName ++ " --help' " ++
+                                     "for more information"
+                         return Nothing
+         --
+         Right clp -> if showhelp clp
+                        then do putStrLn header
+                                progName <- getProgName
+                                putStrLn $ usage (progName ++ " [OPTIONS]")
+                                putStrLn gplTag
+                                return Nothing
+                        --
+                        else Just <$> runWithParams clp
+
+runWithParams :: Params -> IO (Maybe SatFlag)
+runWithParams par =
+ do  start <- getCPUTime
+     --
+     let myPutStrLn = if quietmode par then const (return ()) else putStrLn
+     --
+     let fromStdIn = do myPutStrLn $ "Reading from stdin (run again with" ++
+                                     "`--help' for usage options)"
+                        hSetBuffering stdin LineBuffering
+                        getContents
+
+     f <- parse <$> maybe fromStdIn readFile (filename par)
+     --
+     f `seq` myPutStrLn $ "\nInput:\n{ " ++ show f ++" }\nEnd of input\n"
+     --
+     let fcs = frameconds par
+     let md = expandmode par
+     let verbose = log par
+     --
+     unless (null fcs) $ myPutStrLn $ "\nAxioms:\n{ " ++ show fcs ++ " }\n"
+     --
+     result <- if maxtimeout par == 0
+                then Just <$> genSat verbose md fcs f
+                else timeout (maxtimeout par * (10::Int)^(6::Int))
+                             (genSat verbose md fcs f)
+     --
+     case result of
+        Nothing           ->  myPutStrLn "TIMEOUT"
+        Just UNSAT        ->  myPutStrLn "not satisfiable"
+        Just (SAT nodes)  ->  myPutStrLn $ "satisfiable:\n" ++ extract (head nodes)
+     -- 
+     end <- getCPUTime
+     let elapsedTime = fromInteger (end - start) / 1000000000000.0
+     myPutStrLn $ "Elapsed time: " ++ show (elapsedTime :: Double)
+     --
+     return result
+
 {- Command line parameters handling -}
 
 data Params = Params { expandmode :: Mode,
@@ -30,7 +106,6 @@ data Params = Params { expandmode :: Mode,
                          showhelp :: Bool,
                         quietmode :: Bool,
                        frameconds :: [Form],
-                         topomode :: TopoMode,
                          filename :: Maybe FilePath,
                               log :: Bool}
 
@@ -39,7 +114,6 @@ defaultParams = Params { expandmode = Extend,
                          maxtimeout = 0,
                            showhelp = False,
                          frameconds = [],
-                           topomode = NoTopo ,
                            filename = Nothing,
                           quietmode = False,
                                 log = False }
@@ -80,8 +154,8 @@ options =
           ["min"]
           (NoArg $ \p -> return p{expandmode = Try})
           "search minimal model",
-   Option ['l']
-          ["log"]
+   Option ['v']
+          ["verbose"]
           (NoArg $ \p -> return p{log = True})
           "log tableau calculus"
   ] ++  
@@ -104,29 +178,16 @@ options =
               (["kb4"], kb4, "kb4 axiom"),
               (["ktb"], ktb, "ktb axiom"),
               (["antisymm"], antisymm, "antisymmetry axiom")]
-   ++
-  map genTopoOptions [(["t0"], TopoT0, "t0 topological axiom"),
-                      (["t1"], TopoT1, "t1 topological axiom")]
-
 
 genAxiomOptions :: ([String],Form,String) -> OptDescr ParamsModifier
 genAxiomOptions (flags, form, description)
   = Option []
            flags
-           (NoArg $ \p -> return p{frameconds = form:(frameconds p)})
+           (NoArg $ \p -> return p{frameconds = form:frameconds p})
            description
-
-genTopoOptions :: ([String],TopoMode, String) -> OptDescr ParamsModifier
-genTopoOptions (flags, tmode, description)
-  = Option []
-           flags
-           (NoArg $ \p -> return p{topomode = tmode,
-                                   frameconds = (s4:(frameconds p))})
-           description
-
 
 (?->) :: (String -> Bool) -> (String -> ParamsModifier) -> String -> ParamsModifier
-p ?-> m = \s -> if (not $ null s) && p s
+p ?-> m = \s -> if not (null s) && p s
                   then m s
                   else \_ -> throwError ("Invalid argument: '" ++ s ++ "'")
 
@@ -139,101 +200,15 @@ usage :: String -> String
 usage hdr = usageInfo hdr options
 
 showInfo :: IO ()
-showInfo = putStrLn ("HyLoTab " ++ showVersion version ++ ": no input file.\n" ++
+showInfo = putStrLn ("HyLoTab 1.2.0: no input file.\n" ++
 		     "Usage: `--help' option gives basic information.\n")
 
-
-main :: IO ()
-main = do r <- runCmdLineVersion
-                `catch` \e -> do
-                    let msg = show (e::SomeException)
-                    unless (msg == "ExitSuccess") $ hPrint stderr msg
-                    exit r_RUNTIME_ERROR
-          --
-          case r of
-            Nothing             -> exit r_DID_NOT_RUN
-            Just Nothing        -> exit r_TIMEOUT
-            Just (Just UNSAT)   -> exit r_UNSAT
-            Just (Just (SAT _)) -> exit r_SAT
-    --
-    where r_SAT           = 1
-          r_UNSAT         = 2
-          r_TIMEOUT       = 3
-          r_DID_NOT_RUN   = 10
-          r_RUNTIME_ERROR = 13
-
-exit :: Int -> IO a
-exit = exitWith . ExitFailure
-
-runCmdLineVersion :: IO (Maybe (Maybe SatFlag))
-runCmdLineVersion =
-    do p_clp <- getParams
-       case p_clp of
-         Left  err -> do putStrLn header
-                         putStrLn err
-                         progName <- getProgName
-                         putStrLn $ "Try `" ++ progName ++ " --help' " ++
-                                     "for more information"
-                         return Nothing
-         --
-         Right clp -> if showhelp clp
-                        then do putStrLn header
-                                progName <- getProgName
-                                putStrLn $ usage (progName ++ " [OPTIONS]")
-                                putStrLn gpl_tag
-                                return Nothing
-                        --
-                        else Just <$> runWithParams clp
-
-runWithParams :: Params -> IO (Maybe SatFlag)
-runWithParams par =
- do  start <- getCPUTime
-     --
-     let myPutStrLn = if quietmode par then const (return ()) else putStrLn
-     --
-     let fromStdIn = do myPutStrLn $ "Reading from stdin (run again with" ++
-                                     "`--help' for usage options)"
-                        hSetBuffering stdin LineBuffering
-                        getContents
-
-     f <- parse <$> maybe fromStdIn readFile (filename par)
-     --
-     let f2 = case topomode par of
-               TopoT0 -> convertT0 f
-               TopoT1 -> convertT1 f            
-               NoTopo -> f
-     --
-     f `seq` myPutStrLn $ "\nInput:\n{ " ++ (show f2) ++" }\nEnd of input\n"
-     --
-     let fcs = frameconds par
-     let md = expandmode par
-     let verbose = log par
-     --
-     unless (null fcs) $ myPutStrLn $ "\nAxioms:\n{ " ++ show fcs ++ " }\n"
-     --
-     result <- if (not ((maxtimeout par) == 0))
-                then timeout (maxtimeout par * (10::Int)^(6::Int))
-                             (genSat verbose md fcs f2)
-                else Just <$> genSat verbose md fcs f2
-     --
-     case result of
-        Nothing           ->  myPutStrLn "TIMEOUT"
-        Just UNSAT        ->  myPutStrLn "not satisfiable"
-        Just (SAT nodes)  ->  myPutStrLn $ "satisfiable:\n" ++ extract (head nodes)
-     -- 
-     end <- getCPUTime
-     let elapsedTime = fromInteger (end - start) / 1000000000000.0
-     myPutStrLn $ "Elapsed time: " ++ show (elapsedTime :: Double)
-     --
-     return result
-
-
 header :: String
-header = unlines ["Hylotab" ++ showVersion version,
+header = unlines ["Hylotab 1.2.0",
                   "J. van Eijck, G. Hoffmann. (c) 2002-2010."]
 
-gpl_tag :: String
-gpl_tag = unlines [
+gplTag :: String
+gplTag = unlines [
     "This program is distributed in the hope that it will be useful,",
     "but WITHOUT ANY WARRANTY; without even the implied warranty of",
     "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the",

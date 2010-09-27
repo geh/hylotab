@@ -1,21 +1,114 @@
 module Hylotab where 
-import Data.List 
-import Form
+
+import Data.List  ( nub, intersect, (\\) )
+import Form ( Form(..), NomSymbol(..), PropSymbol(..), RelSymbol(..), Rel, parse )
 import Control.Monad(when)
 
 type Index    = Int
 type Domain   = [NomSymbol]
 
-add :: (Eq a) => a -> [a] -> [a]
-add x xs = if elem x xs then xs else (x:xs)
+{- Generic Satisfiability Checking -}
 
+-- Distinguish between two modes of satisfiability checking: 
+
+data Mode = Extend -- for extending with a new nominal at each
+                   --                 encounter with a diamond
+          | Try    -- for trial and error extension, including
+                   --               checking existing nominals
+
+-- If psi defines a frame property, then any model M satisfying (A psi)
+-- will be in the frame class with that property. For suppose that
+-- M does not have the frame property. Then there is a world w with
+-- M , w |/= psi, hence M |/= A psi. Thus, we can
+-- build an engine for the frame class of psi by loading the proof
+-- engine with (A psi) as a universal constraint. This leads to the
+-- following generic satisfiability checker (the first argument gives
+-- the mode of satisfiability checking, the second argument lists the
+-- formulas defining the frame class under consideration):
+
+data SatFlag = SAT Tableau | UNSAT
+
+genSat  :: Bool -> Mode -> [Form] -> Form -> IO SatFlag
+genSat verbose Extend props form =
+ do res <- expand verbose (initTab form props)
+    case res of
+     OPEN nodes -> return $ SAT nodes
+     CLOSED     -> return UNSAT
+genSat verbose Try    props form =
+ do res <- cautiousExpand verbose (initTab form props)
+    case res of
+     OPEN nodes -> return $ SAT nodes
+     CLOSED     -> return UNSAT
+
+{- Theorem Proving -}
+
+-- The function initTab creates an initial tableau for a
+-- formula. The initial tableau for phi is just one node, with list of
+-- pending formulas [@ m phi], where m is a fresh nominal. We assume
+-- that no nominals of the form (N i) appear in the formula. The
+-- node index is set to the index of the first fresh constant nominal,
+-- i.e., 1.
+
+initTab :: Form  -> [Form] -> Tableau 
+initTab form props = 
+   [Nd {idx = 1 + newIdx,
+        dom = dom',
+        neqs = [], accs = [], ufs = [],
+        boxes = [], cboxes = [], pos = [],
+        neg = [], forms= forms'
+       }
+   ]
+  where noms = nomsInForms (form:props)
+        newIdx = case noms of
+                   [] -> 0
+                   _  -> 1 + maximum [ n | (N n)  <- noms]
+        newNom = N newIdx
+        dom' =  newNom : nomsInForms (form:props)
+        forms' = [At newNom form] ++
+                  case props of
+                   []     -> []
+                   [prop] -> [At newNom (A prop)]
+                   _      -> [At newNom (A (Conj props))]
+
+{- Tableau Nodes and Tableaux -}
+
+                                                       -- A node of a tableau consists of 
+data Node = Nd {   idx :: Index,                       -- a tableau index (needed to generate fresh tableau parameters)
+                   dom :: Domain,                      -- a domain (all nominals occurring at the node)
+                  neqs :: [(NomSymbol,NomSymbol)],     -- a list of n != m constraints on the node
+                  accs :: [(NomSymbol,Rel,NomSymbol)], -- a list of n<Ri>m accessibilities on the node 
+                   ufs :: [Form],                      -- the A formulas that have been applied to all nominals in the domain of the node 
+                 boxes :: [(NomSymbol,Rel,Form)],      -- the (@n [i] phi) formulas of the node that have been combined
+                                                       -- with all the (n<i>m) accessibilities on the node
+                                                       -- (the boxed constraints of the node)
+                cboxes :: [(NomSymbol,Rel,Form)],      -- the (@n [-i] phi) formulas of the node that have
+                                                       -- been combined with all the (m<i>n) accessibilities on the node
+                                                       -- (the converse boxed constraints of the node)
+                   pos :: [(NomSymbol,PropSymbol)],    -- the positive atom attributions (@ n p_i) on the node
+                   neg :: [(NomSymbol,PropSymbol)],    -- the negative atom attributions (@ n - p_i) on the node
+                 forms :: [Form]                       -- pending formulas yet to be treated by the proof engine 
+               }
+              deriving (Eq)
+
+instance Show Node where
+ show nd
+   = unlines ["Node:",
+              "index: "    ++ show (idx nd),
+              "domain: "   ++ show (dom nd),
+              "neqs: "     ++ show (neqs nd),
+              "accs: "     ++ show (accs nd),
+              "ufs:  "     ++ show (ufs nd),
+              "boxes: "    ++ show (boxes nd),
+              "cboxes: "   ++ show (cboxes nd),
+              "pos: "      ++ show (pos nd),
+              "neg: "      ++ show (neg nd),
+              "formulas: " ++ show (forms nd)]
+
+type Tableau = [Node]
 
 -- collect the constant nominals and the free occurrences of
 -- variable nominals from a formula or a formula list. 
 nomsInForm :: Form -> [NomSymbol]
-nomsInForm Top            = []
-nomsInForm Bot            = []
-nomsInForm (Prop _)       = []
 nomsInForm (Nom nom)      = [nom]
 nomsInForm (Neg f)        = nomsInForm f
 nomsInForm (Conj fs)      = nomsInForms fs
@@ -27,9 +120,10 @@ nomsInForm (Box _ f)      = nomsInForm f
 nomsInForm (Dia _ f)      = nomsInForm f
 nomsInForm (At nom f)     = add nom (nomsInForm f)
 nomsInForm (Down x f)     = filter (/= x) (nomsInForm f)
+nomsInForm _              = []
 
 nomsInForms :: [Form] -> [NomSymbol]
-nomsInForms = nub . concat. map nomsInForm 
+nomsInForms = nub . concatMap nomsInForm 
 
 type Subst = (NomSymbol,NomSymbol)
 
@@ -43,15 +137,12 @@ appNom (n,m) nom = if n == nom then m else nom
 appDomain :: Subst -> Domain -> Domain
 appDomain = map . appNom
 
--- Application of a substitution to a list of (Nom,Nom) pairs:
 appNNs :: Subst -> [(NomSymbol,NomSymbol)] -> [(NomSymbol,NomSymbol)]
 appNNs b = map (\ (n,m) -> (appNom b n, appNom b m))
 
--- Application of a substitution to a list of (Nom,Rel,Nom) triples: 
 appNRNs :: Subst -> [(NomSymbol,Rel,NomSymbol)] -> [(NomSymbol,Rel,NomSymbol)]
 appNRNs b = map (\ (n,r,m) -> (appNom b n, r, appNom b m))
 
--- Application of a substitution to a list of (Nom,PropName) pairs: 
 appNPs :: Subst -> [(NomSymbol,PropSymbol)] -> [(NomSymbol,PropSymbol)]
 appNPs b = map (\ (n,name) -> (appNom b n, name))
 
@@ -62,8 +153,8 @@ appNPs b = map (\ (n,name) -> (appNom b n, name))
 appF :: Subst -> Form -> Form 
 appF _ Top             = Top
 appF _ Bot             = Bot
-appF _ (Prop p)        = (Prop p) 
-appF b (Nom nom)       = (Nom (appNom b nom))
+appF _ (Prop p)        = Prop p
+appF b (Nom nom)       = Nom (appNom b nom)
 appF b (Neg f)         = Neg (appF b f)
 appF b (Conj fs)       = Conj (appFs b fs)
 appF b (Disj fs)       = Disj (appFs b fs)
@@ -78,64 +169,10 @@ appF b (Down n f)      = Down (appNom b n) (appF b f)
 appFs :: Subst -> [Form] -> [Form]
 appFs = map . appF 
 
--- Application of a substitution to a list of (Nom,Rel,Form) triples: 
 appNRFs :: Subst -> [(NomSymbol,Rel,Form)] -> [(NomSymbol,Rel,Form)]
 appNRFs b = map (\ (n,r,f) -> (appNom b n, r, appF b f))
 
-
-{- Tableau Nodes and Tableaux -}
-
-                                               -- A node of a tableau consists of 
-data Node = Nd {   idx :: Index,               -- a tableau index (needed to generate fresh tableau parameters),
-                   dom :: Domain,              -- a domain (all nominals occurring at the node),
-                  neqs :: [(NomSymbol,NomSymbol)],
-                                               -- a list of nominal pairs to represent the n != m
-                                               --       constraints on the node,
-                  accs :: [(NomSymbol,Rel,NomSymbol)],
-                                               -- a list of (n,i,m) triples to represent the n<Ri>m 
-                                               --       accessibilities on the node 
-                   ufs :: [Form],              -- a list of formulas to represent 
-                                               --       the A formulas that have been applied to 
-                                               --       all nominals in the domain of the node 
-                                               --       (the universal constraints of the node), 
-                 boxes :: [(NomSymbol,Rel,Form)],
-                                               -- a list of (n,i,phi) triples to represent 
-                                               --       the (@n [i] phi) formulas of the node that have been combined
-                                               --       with all the (n<i>m) accessibilities on the node (the boxed constraints
-                                               --       of the node)
-                cboxes :: [(NomSymbol,Rel,Form)],
-                                               -- a list of (n,i,phi) triples to represent 
-                                               --       the (@n [-i] phi) formulas of the node that have
-                                               --       been combined with all the (m<i>n) accessibilities on the node
-                                               --       (the converse boxed constraints of the node),
-                   pos :: [(NomSymbol,PropSymbol)],
-                                               -- a list of (n,i) pairs to represent the 
-                                               --       positive atom attributions (@ n p_i) on the node,
-                   neg :: [(NomSymbol,PropSymbol)],
-                                               -- a list of (n,i) pairs to represent the 
-                                               --       negative atom attributions (@ n - p_i) on the node,
-                 forms :: [Form]               -- a list of pending formulas at the node (these are the formulas 
-                                               --       yet to be treated by the proof engine). 
-               }
-              deriving (Eq)
-
-
-instance Show Node where
- show nd =    "Node:\n"
-           ++ "index: " ++ show (idx nd) ++ "\n"
-           ++ "domain: " ++ show (dom nd) ++ "\n"
-           ++ "neqs: " ++ show (neqs nd) ++ "\n"
-           ++ "accs: " ++ show (accs nd) ++ "\n"
-           ++ "ufs:  " ++ show (ufs nd) ++ "\n"
-           ++ "boxes: " ++ show (boxes nd) ++ "\n"
-           ++ "cboxes: " ++ show (cboxes nd) ++ "\n"
-           ++ "pos: " ++ show (pos nd) ++ "\n"
-           ++ "neg: " ++ show (neg nd) ++ "\n"
-           ++ "formulas: " ++ show (forms nd) ++ "\n"
-
-
-type Tableau = [Node]
-
+{- Formulas compensating lack of pattern matching -}
   
 isAlpha, isBeta :: Form -> Bool
 isAlpha (Conj _)         = True
@@ -234,14 +271,11 @@ getNom _                              = error "error getNom"
 -- box or diamond formula: 
 
 getRel :: Form -> Rel
+getRel (Neg f)                           = getRel f
 getRel (Dia (RelSymbol rel) _)           = rel
 getRel (Dia (InvRelSymbol rel) _)        = rel
 getRel (Box (RelSymbol rel) _)           = rel
 getRel (Box (InvRelSymbol rel) _)        = rel
-getRel (Neg (Dia (RelSymbol rel) _))     = rel
-getRel (Neg (Dia (InvRelSymbol rel) _))  = rel
-getRel (Neg (Box (RelSymbol rel) _))     = rel
-getRel (Neg (Box (InvRelSymbol rel) _))  = rel
 getRel _                  = error "error getRel"
 
 -- The components of a (non-literal) formula are given by: 
@@ -282,7 +316,7 @@ getLabel _                = error "error getLabel"
 
 -- For binder formulas, the following function returns the binder: 
 
-binder :: Form -> Id 
+binder :: Form -> Int 
 binder (Down (X x) _)       = x
 binder (Neg (Down (X x) _)) = x
 binder _                    = error "error binder"
@@ -292,30 +326,21 @@ binder _                    = error "error binder"
 checkNom :: [Form] -> Bool
 checkNom fs = null [ m | (At n (Neg (Nom m))) <- fs, m == n ]
 
--- Check of a list of formulas for contradiction (not used now; but could 
--- be included in the definition of check below): 
-
-checkFs :: [Form] -> Bool
-checkFs fs = all (\ (f,f') ->  (f /= (Neg f') && (Neg f) /= f')) fpairs   
-  where fpairs = [ (f,f') | (At c f) <- fs, (At c' f') <- fs, c == c' ]
-
 -- Checking a node for closure, with closure indicated by return of [] 
 
 check :: Node -> [Node]
 check node =
-  if (checkNN (neqs node)) 
-     && (checkPN (pos node) (neg node)) 
-     && (checkNom (forms node))
---   && (checkFs (forms node))
+  if checkNN (neqs node)
+     && checkPN (pos node) (neg node)
+     && checkNom (forms node)
   then [node] else []
   where checkNN           = all (\(m,n) -> m /= n)     
-        checkPN poss negs = (intersect poss negs) == []
+        checkPN poss negs = intersect poss negs == []
 
 -- Sometimes we just have to check the final component of a node: 
 
 checkNdNom :: Node -> [Node]
-checkNdNom node =
-  if (checkNom (forms node)) then [node] else []
+checkNdNom node = if checkNom (forms node) then [node] else []
 
 
 {- Tableau Expansion -}
@@ -346,14 +371,14 @@ step node
                  ni   = nf2np nom f 
                  pos' = add ni (pos node)
                in 
-    if elem ni (neg node) then [] 
+    if ni `elem` neg node then [] 
     else [node{forms=fs, pos=pos'}]
 
   | isNlit  f = let 
                  ni   = nf2np nom f  
                  neg' = add ni (neg node)
                 in 
-    if elem ni (pos node) then [] 
+    if ni `elem` pos node then [] 
     else [node{forms=fs, neg=neg'}]
 
 -- The list of pending formulas starts with a nominal. In this case we
@@ -399,13 +424,13 @@ step node
             accs'     = nub $ appNRNs (n,m) (accs node)
             ufs'      = nub $ appFs (n,m) (ufs node)
             boxes'    = nub $ appNRFs (n,m) (boxes node)
-            newboxes  = boxes' \\ (boxes node)
+            newboxes  = boxes' \\ boxes node
             cboxes'   = nub $ appNRFs (n,m) (cboxes node)
-            newcboxes = cboxes' \\ (cboxes node)
+            newcboxes = cboxes' \\ cboxes node
             pos'      = nub $ appNPs (n,m) (pos node)
             neg'      = nub $ appNPs (n,m) (neg node)
             forms'    = nub $ appFs  (n,m) (forms node)
-            newaccs   = accs' \\ (accs node)
+            newaccs   = accs' \\ accs node
             us        = [ At m g | g <- ufs'          ]
             bs1       = [ At l g | (k,r,l)   <- newaccs, 
                                    (k',r',g) <- boxes',
@@ -436,7 +461,7 @@ step node
 -- to the inequality list of the node.
 
   | isNgNom f =
-      if (getNom f) == nom
+      if getNom f == nom
        then []
        else 
           let 
@@ -449,19 +474,19 @@ step node
 
 -- The list of pending formulas starts with an access formula
 
-  | isAcc f && (not $ isInvRel f)
+  | isAcc f && not (isInvRel f)
       =
           let 
             (r,n) = (getRel f, getNom f)
             accs' = add (nom,r,n) (accs node)
             dom'  = add n (dom node)
-            fs'   = if elem (nom,r,n) (accs node) -- check is the access relation is already in the node
+            fs'   = if (nom,r,n) `elem` accs node -- check is the access relation is already in the node
                      then fs 
                      else nub $ fs ++ us ++ bs ++ cs
-            us    = [ At n g   | g <- (ufs node)         ] -- add universal constraints 
-            bs    = [ At n g   | (m,s,g) <- (boxes node),
+            us    = [ At n g   | g <- ufs node           ] -- add universal constraints 
+            bs    = [ At n g   | (m,s,g) <- boxes node,
                                   m == nom, s == r       ] -- add box constaints
-            cs    = [ At nom g | (m,s,g) <- (cboxes node),
+            cs    = [ At nom g | (m,s,g) <- cboxes node,
                                   m == n, s == r         ] -- add inverse box constraints
           in 
     checkNdNom node{dom = dom',
@@ -469,19 +494,19 @@ step node
                     forms = fs'
                    }
 
-  | isAcc f && (isInvRel f)
+  | isAcc f && isInvRel f
       =
            let 
              (r,n) = (getRel f, getNom f)
              accs' = add (n,r,nom) (accs node)
              dom'  = add n (dom node)
-             fs'   = if elem (n,r,nom) (accs node)
+             fs'   = if (n,r,nom) `elem` accs node
                       then fs
                       else nub $ fs ++ us ++ bs ++ cs
-             us    = [ At n g     | g <- (ufs node)          ]
-             bs    = [ At nom g   | (m,s,g) <- (boxes node),
+             us    = [ At n g     | g <- ufs node            ]
+             bs    = [ At nom g   | (m,s,g) <- boxes node,
                                      m == n, s == r          ]
-             cs    = [ At n g     | (m,s,g) <- (cboxes node),
+             cs    = [ At n g     | (m,s,g) <- cboxes node,
                                      m == nom, s == r        ]
            in 
     checkNdNom node{dom = dom',
@@ -504,7 +529,7 @@ step node
 
   | isAlpha f = 
               let 
-                fs' = nub $ (lcomponents nom f) ++ fs
+                fs' = nub $ lcomponents nom f ++ fs
               in 
     [node{forms=fs'}]
    
@@ -519,11 +544,11 @@ step node
 -- phi' as a universal constraint. 
 
   | isA   f = let 
-                newfs  = [ At n g | n <- (dom node), 
+                newfs  = [ At n g | n <- dom node,
                                     g <- components f ]
                 fs'    = nub $ fs ++ newfs
                 [f']   = components f
-                ufs'   = nub (f':(ufs node))
+                ufs'   = nub (f':ufs node)
               in
     checkNdNom node{ufs = ufs',
                     forms = fs'}
@@ -537,7 +562,7 @@ step node
                 n      = N (idx node)
                 dom'   = add n (dom node)
                 ls     = lcomponents n f
-                us     = [ At n g | g <- (ufs node) ]
+                us     = [ At n g | g <- ufs node ]
                 fs'    = nub $ fs ++ ls ++ us
               in
     [node{idx=(succ $ idx node), dom=dom', forms=fs'}]
@@ -548,15 +573,15 @@ step node
 -- pending formulas, and store the [i] formula as a box
 -- constraint. Actually, for convenience, we store (k,i,phi').
 
-  | isBox   f  && (not $ isInvRel f)
+  | isBox   f  && not (isInvRel f)
         = let
                 r      = getRel f
-                newfs  = [ At n g | (m,s,n) <- (accs node),
+                newfs  = [ At n g | (m,s,n) <- accs node,
                                      g      <- components f,
                                      m == nom, s == r           ]
                 fs'    = nub $ fs ++ newfs
                 boxes' = nub $
-                          [(nom,r,g) | g <- components f] ++ (boxes node)
+                          [(nom,r,g) | g <- components f] ++ boxes node
               in
     checkNdNom node{boxes=boxes',forms=fs'}
 
@@ -566,15 +591,15 @@ step node
 -- pending formulas, and store the [-i] formula as a converse box
 -- constraint.  Actually, for convenience we store (k,i,phi').
 
-  | isBox  f && (isInvRel f)
+  | isBox  f && isInvRel f
       = let
                 r       = getRel f
-                newfs   = [ At n g | (n,s,m) <- (accs node),
+                newfs   = [ At n g | (n,s,m) <- accs node,
                                       g      <- components f, 
                                       m == nom, s == r           ]
                 fs'     = nub $ fs ++ newfs
                 cboxes' = nub $
-                           [(nom,r,g) | g <- components f] ++ (cboxes node)
+                           [(nom,r,g) | g <- components f] ++ cboxes node
               in
     checkNdNom node{cboxes=cboxes', forms=fs'}
 
@@ -586,7 +611,7 @@ step node
 -- formulas for n_i from the universal constraints and from the 
 -- box constraints on k, and append them to the list of pending formulas.
 
-  | isDiamond f && (not $ isInvRel f)
+  | isDiamond f && not (isInvRel f)
       =
              let 
                n     = N (idx node)
@@ -595,8 +620,8 @@ step node
                accs' = (nom,r,n):(accs node)
                dom'  = add n (dom node)
                ls    = lcomponents n f
-               us    = [ At n g   | g <- (ufs node)  ]
-               bs    = [ At n g | (m,s,g) <- (boxes node),
+               us    = [ At n g   | g <- ufs node  ]
+               bs    = [ At n g | (m,s,g) <- boxes node,
                                    m == nom, s == r  ]
                fs'   = nub $ fs ++ ls ++ us ++ bs
              in
@@ -609,7 +634,7 @@ step node
 -- box constraints of the node, and append them, together with the
 -- component of the <-> formula, to the list of pending formulas.
 
-  | isDiamond f && (isInvRel f)
+  | isDiamond f && isInvRel f
       =
              let 
                n      = N (idx node)
@@ -618,8 +643,8 @@ step node
                accs'  = (n,r,nom):(accs node)
                dom'   = add n (dom node)
                ls     = lcomponents n f
-               us     = [ At n g | g <- (ufs node)     ]
-               cs     = [ At n g | (m,s,g) <- (cboxes node),
+               us     = [ At n g | g <- ufs node     ]
+               cs     = [ At n g | (m,s,g) <- cboxes node,
                                     m == nom, s == r  ]
                fs'    = nub $ fs ++ ls ++ us ++ cs
               in
@@ -649,7 +674,7 @@ step node
                 fs' = add f' fs 
               in 
     [node{forms=fs'}]
- where ((At nom f):fs) = forms node
+ where (At nom f:fs) = forms node
 
 step nd = error $ "error step: " ++ show nd
   
@@ -663,23 +688,6 @@ complete :: Node -> Bool
 complete node | null $ forms node = True
 complete  _                       = False
 
--- A tableau is complete if consists of complete nodes: 
-
-completeT :: Tableau -> Bool
-completeT = all complete
-
--- Expand a tableau in a fair way by performing an expansion 
--- step on a (incomplete) node and moving the result to 
--- the end of the node list. 
-
-fullExpand :: Tableau -> Tableau 
-fullExpand []           = []
-fullExpand (node:nodes) =
-  if complete node
-    then node:(fullExpand nodes)
-    else fullExpand (nodes ++ newnodes)
-       where newnodes = step node
-
 -- In general, we are not interested in generating all models for 
 -- a satisfiable formula: one model is enough. This allows for 
 -- a considerable reduction.
@@ -687,27 +695,14 @@ fullExpand (node:nodes) =
 data OpenFlag = OPEN [Node] | CLOSED
 
 expand :: Bool -> Tableau -> IO OpenFlag
-expand verbose []                 = do when verbose $ putStrLn "Closed\n"
-                                       return CLOSED
+expand verbose []   = do when verbose $ putStrLn "Closed"
+                         return CLOSED
 expand verbose (node:nodes) =
- do when verbose $ putStrLn (show node ++ "\n")
+ do when verbose $ putStrLn (show node)
     if complete node
      then return $ OPEN [node]
      else do let newnodes = step node
              expand verbose (nodes ++ newnodes)
-
--- Tableau development for a given number of steps. Result of 
--- [] indicates failure to decide in that many steps. 
-
-develop :: Int -> Tableau -> [Tableau] 
-develop = expandN
-  where 
-    expandN _ []       = [[]]
-    expandN 0 (nd:_)   = if complete nd then [[nd]] else [] 
-    expandN n (nd:nds) = if complete nd
-                          then [[nd]] 
-                          else expandN (n-1) (nds ++ newnodes) 
-        where newnodes = step nd
 
 {- Cautious Tableau Expansion -}
 
@@ -742,133 +737,66 @@ cautiousStep :: Node -> Tableau
 -- If the function is called for a node  N with an empty pending formula
 -- list, again, there is nothing left to do, and we return [N].
  
-cautiousStep node | null $ forms node = [node]
+cautiousStep node
+  | null $ forms node = [node]
 
 -- If the list of pending formulas starts with an E formula, we branch
 -- to all the possible ways of letting the existential obligation be
 -- fulfilled by an existing nominal, and append the result of doing the
--- extension step that introduces a fresh nominal. Note that no arrows 
+-- extension step that introduces a fresh nominal. Note that no accessibilities 
 -- are added, so no box or converse box constraints can be violated. Also, 
 -- no nominals are added, so no universal constraints can be violated. 
-
-cautiousStep node 
   | isE   f = 
-    [ node{forms = (nub ((lcomponents n f) ++ fs))} | n <- (dom node)]
-    ++
-    (step node)
+    [ node{forms = nub (lcomponents n f ++ fs)} | n <- dom node]
+    ++ step node
 
--- If the list of pending formulas starts with a Diamond formula, 
+-- If the list of pending formulas starts with a Diamond or Cdia formula, 
 -- we branch to all the ways of letting an existing nominal discharge
 -- the existential obligation, and append the result of the
 -- expansion step that introduces a fresh nominal. Now we have to 
 -- take measures to ensure that the invariant for the box constraints 
 -- gets restored, if necessary. 
 
-  | isDiamond f && (not $ isInvRel f)
+  | isDiamond f && not (isInvRel f)
      =
     let r = getRel f in 
-    [ node{accs= (add (nom,r,n) (accs node)),
-           forms= (nub ((lcomponents n f) 
-                   ++ fs 
-                   ++ [ At n g | (m,s,g) <- (boxes node), 
-                                  m == nom, s == r, 
-                                  noAccTo (accs node) n r ]))}
-             | n <- (dom node) ]
-     ++
-    (step node) 
+    [ node{accs = add (nom,r,n) (accs node),
+           forms= nub (lcomponents n f ++ fs ++ [ At n g | (m,s,g) <- boxes node,  m == nom, s == r,  noAccTo (accs node) n r ])
+          }     | n <- dom node ]
+     ++ step node
 
--- If the list of pending formulas starts with a Cdia formula, we
--- branch to all the ways of letting an existing individual discharge the
--- existential obligation, and append the result of the expansion step
--- that introduces a fresh nominal.
-
-  | isDiamond f && (isInvRel f)
+  | isDiamond f && isInvRel f
      =
     let r = getRel f in 
-    [ node{accs=(add (n,r,nom) (accs node)),
-           forms= (nub ((lcomponents n f) 
-                    ++ fs 
-                    ++ [ At n g | (m,s,g) <- (cboxes node), 
-                                  m == nom, s == r, 
-                                  noAccFrom (accs node) n r ])) }
-     | n  <- (dom node)]
-     ++
-    (step node)
+    [ node{accs = add (n,r,nom) (accs node),
+           forms= nub (lcomponents n f ++ fs ++ [ At n g | (m,s,g) <- cboxes node, m == nom, s == r,noAccFrom (accs node) n r ])
+          }     | n  <- dom node]
+     ++ step node
 
--- In all other cases, we just perform a regular step: 
-
- | otherwise = step node
- where ((At nom f):fs) = forms node
-
-{- Theorem Proving -}
-
--- The function initTab creates an initial tableau for a
--- formula. The initial tableau for phi is just one node, with list of
--- pending formulas [@ m phi], where m is a fresh nominal. We assume
--- that no nominals of the form (N i) appear in the formula. The
--- node index is set to the index of the first fresh constant nominal,
--- i.e., 1.
-
-initTab :: Form  -> [Form] -> Tableau 
-initTab form props = 
-   [Nd {idx = 1 + newIdx,
-        dom = dom',
-        neqs = [], accs = [], ufs = [],
-        boxes = [], cboxes = [], pos = [],
-        neg = [], forms= forms'
-       }
-   ]
-  where noms = nomsInForms (form:props)
-        newIdx = case noms of
-                   [] -> 0
-                   _  -> 1 + ( maximum [ n | (N n)  <- noms] )
-        newNom = N newIdx
-        dom' =  newNom : (nomsInForms (form:props))
-        forms' = [At newNom form] ++
-                  case props of
-                   []     -> []
-                   [prop] -> [At newNom (A prop)]
-                   _      -> [At newNom (A (Conj props))]
+  | otherwise = step node
+ where (At nom f:fs) = forms node
 
 
 -- Cautious expansion of a tableau:
 cautiousExpand :: Bool -> Tableau -> IO OpenFlag
-cautiousExpand verbose []           = do when verbose $ putStrLn "Closed\n"
-                                         return CLOSED
+cautiousExpand verbose []   = do when verbose $ putStrLn "Closed"
+                                 return CLOSED
 cautiousExpand verbose (node:nodes) =
- do when verbose $ putStrLn (show node ++ "\n")
+ do when verbose $ putStrLn (show node)
     if complete node
      then return $ OPEN [node]
      else do let newnodes = cautiousStep node
              cautiousExpand verbose (nodes ++ newnodes)
 
--- Cautious tableau development for a given number of steps.
--- Return of [] indicates failure to decide in that many steps. 
-cdevelop :: Int -> Tableau -> [Tableau] 
-cdevelop _ []       = [[]]
-cdevelop 0 (nd:_)   = if complete nd then [[nd]] else []       
-cdevelop n (nd:nds) = if complete nd
-                       then [[nd]] 
-                       else cdevelop (n-1) (nds ++ newnodes) 
-                      where newnodes = cautiousStep nd
-
 {- Model Generation -}
 
 extract :: Node -> String 
 extract node =
-  show (reverse (dom node)) ++ " "
-   ++
-  concat
-  [ show n ++ show i ++ show m ++ " "
-     | (n,i,m) <- reverse (accs node)]
-   ++
-  concat 
-  [ "@" ++ show i ++ show p ++ " "
-     | (i,p) <- reverse (pos node)]
-   ++
-  concat 
-  [ "@" ++ show i ++ "-" ++ show p ++ " "
-     | (i,p) <- reverse (neg node)]
+ unwords $
+  show (reverse (dom node)) 
+   :  [ show n ++ show i ++ show m | (n,i,m) <- reverse (accs node)]
+   ++ [ show i ++ ":"    ++ show p | (i,p)   <- reverse (pos node) ]
+   ++ [ show i ++ ":-"   ++ show p | (i,p)   <- reverse (neg node) ]
 
 {- Frame Properties -}
 
@@ -876,10 +804,6 @@ extract node =
 -- that define frame properties. In fact, any pure formula defines 
 -- a frame condition, and characterizes a class of frames. 
 
--- To define functions for these, it is convenient to use 
--- a function for converting strings to formulas: 
-
--- Here are the definitions of a number of frame classes
 trans, k4, intrans, refl, kt, irrefl, symm     :: Form
 kb, asymm, s4, kt4, s5, serial, kd, euclid, k5 :: Form
 kdb, kd4, kd5, k45, kd45, kb4, ktb, antisymm   :: Form
@@ -908,76 +832,5 @@ kb4       = parse "begin down x1 . ([]<>x1 & [][] <->x1) end"
 ktb       = parse "begin down x1 . (<>x1 & []<>x1) end"
 antisymm  = parse "begin down x1 . [] down x2 . [] (x1 -> x2) end"
 
-
--- Convert formulas to test satisfiability on topological spaces with t0 and t1 axioms
--- WARNING work only on formulas whose relation is only the 0 relation
-convertT0 :: Form -> Form
-convertT0 f =
- if (not $ null ns)
-  then Conj
-        (f:(map (\(n1,n2) -> Impl (At n1 (Neg (Nom n2))) (Disj [At n1 (Box rel0 (Neg (Nom n2))), At n2 (Box rel0 (Neg (Nom n1)))]) ) nomCouples))
-  else f
- where ns = nomsInForm f
-       nomCouples = pairs ns
-       rel0 = defaultRel
-
-pairs :: [a] -> [(a,a)]
-pairs (hd:tl) = (pairs_ hd tl) ++ (pairs tl)
-pairs [] = []
-
-pairs_ :: a -> [a] -> [(a,a)]
-pairs_ el as = map (\el2 -> (el,el2)) as
-
-convertT1 :: Form -> Form
--- take all nominals, add A(<>i -> i) for all nominal i
-convertT1 f =
- if (not $ null ns)
-   then Conj
-        [f,
-         A $ Conj $ map (\nominal -> (Impl (Dia rel0 (Nom nominal)) (Nom nominal))) ns]
-   else f
-     where ns = nomsInForm f
-           rel0 = defaultRel
-
-
-{- Generic Satisfiability Checking -}
-
--- Distinguish between two modes of satisfiability checking: 
--- Extend for extending with a new nominal at each encounter 
--- with a diamond, Try for trial and error extension, including
--- checking existing nominals. 
-
-data Mode = Extend | Try deriving Eq
-
-instance Show Mode where 
-        show(Extend) = "E"
-        show(Try)    = "T"
-
-data TopoMode = TopoT0 | TopoT1 | NoTopo deriving Eq
-
--- If psi defines a frame property, then any model M satisfying (A psi)
--- will be in the frame class with that property. For suppose that
--- M does not have the frame property. Then there is a world w with
--- M , w |/= psi, hence M |/= A psi. Thus, we can
--- build an engine for the frame class of psi by loading the proof
--- engine with (A psi) as a universal constraint. This leads to the
--- following generic satisfiability checker (the first argument gives
--- the mode of satisfiability checking, the second argument lists the
--- formulas defining the frame class under consideration):
-
-genSat  :: Bool -> Mode -> [Form] -> Form -> IO(SatFlag)
-genSat verbose Extend props form =
- do res <- expand verbose (initTab form props)
-    case res of
-     OPEN nodes -> return $ SAT nodes
-     CLOSED -> return UNSAT
-genSat verbose Try    props form =
- do res <- cautiousExpand verbose (initTab form props)
-    case res of
-     OPEN nodes -> return $ SAT nodes
-     CLOSED -> return UNSAT
-
-
-
-data SatFlag = SAT Tableau | UNSAT
-
+add :: (Eq a) => a -> [a] -> [a]
+add x xs = if x `elem` xs then xs else x:xs

@@ -1,8 +1,7 @@
-{ satisfiable, but engine gets into a loop 
-  while building an infinite model         }
 begin
 
 @ N1 (  (<>true)
+      & (<><>true)
       & ([][]<->N1)
       & ([] (   (<>true)
               & (down x1 . []-x1)

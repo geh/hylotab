@@ -1,4 +1,3 @@
-{ unsatisfiable }
 begin
 <> (n1 & p2);
 <>(n1 & p1);

@@ -1,4 +1,3 @@
-{ satisfiable } 
 begin
 
 <>p1;
