@@ -1,12 +1,11 @@
 Name:                hylotab
-Version:             1.2.0
+Version:             1.2.1
 Homepage:            http://www.glyc.dc.uba.ar/intohylo/hylotab.php
 Synopsis:            Tableau based theorem prover for hybrid logics
 Description:         HyLoTab is a proof-of-concept tableaux prover for
                      hybrid logics originally written in 2002 by Jan van Eijck.
-                     It is no longer developped, but we made it compatible
-                     with the syntax used in HyLoLib to easen comparison
-                     with other provers.
+                     It is no longer developped, but it is kept compatible
+                     with the syntax used in HyLoLib.
 License:             GPL
 License-file:        LICENSE
 Author:              Jan van Eijck, Guillaume Hoffmann
