@@ -163,6 +163,8 @@ appF b (A f)           = A (appF b f)
 appF b (E f)           = E (appF b f)
 appF b (Box r f)       = Box r (appF b f)
 appF b (Dia r f)       = Dia r (appF b f)
+appF b (IBox r f)      = IBox r (appF b f)
+appF b (IDia r f)      = IDia r (appF b f)
 appF b (At n f)        = At (appNom b n) (appF b f)
 appF b (Down n f)      = Down (appNom b n) (appF b f) 
 
@@ -230,14 +232,14 @@ isDneg (Neg (Neg _))                = True
 isDneg _                            = False
 
 isInvRel :: Form -> Bool
-isInvRel (Box (RelSymbol _)  _)         = False
-isInvRel (Dia (RelSymbol _)  _)         = False
-isInvRel (Neg (Box (RelSymbol _)    _)) = False
-isInvRel (Neg (Dia (RelSymbol _)    _)) = False
-isInvRel (Box (InvRelSymbol _) _)       = True
-isInvRel (Dia (InvRelSymbol _) _)       = True
-isInvRel (Neg (Box (InvRelSymbol _) _)) = True
-isInvRel (Neg (Dia (InvRelSymbol _) _)) = True
+isInvRel (Box _ _)         = False
+isInvRel (Dia _ _)         = False
+isInvRel (Neg (Box _ _)) = False
+isInvRel (Neg (Dia _ _)) = False
+isInvRel (IBox _ _)       = True
+isInvRel (IDia _ _)       = True
+isInvRel (Neg (IBox _ _)) = True
+isInvRel (Neg (IDia _ _)) = True
 isInvRel f                              = error $ "error isInvRel: " ++ show f
 
 -- Function for converting a literal (a propositional atom or a negation
@@ -273,9 +275,9 @@ getNom _                              = error "error getNom"
 getRel :: Form -> Rel
 getRel (Neg f)                           = getRel f
 getRel (Dia (RelSymbol rel) _)           = rel
-getRel (Dia (InvRelSymbol rel) _)        = rel
+getRel (IDia (RelSymbol rel) _)        = rel
 getRel (Box (RelSymbol rel) _)           = rel
-getRel (Box (InvRelSymbol rel) _)        = rel
+getRel (IBox (RelSymbol rel) _)        = rel
 getRel _                  = error "error getRel"
 
 -- The components of a (non-literal) formula are given by: 

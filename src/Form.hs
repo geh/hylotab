@@ -23,6 +23,8 @@ data Form =  Top
            | E    Form
            | Box  RelSymbol Form
            | Dia  RelSymbol Form
+           | IBox  RelSymbol Form
+           | IDia  RelSymbol Form
            | At   NomSymbol Form
            | Down NomSymbol Form
      deriving (Eq,Ord)
@@ -42,6 +44,8 @@ instance Show Form where
    show (E f)               = 'E' : show f
    show (Box name f)        = "[" ++ show name ++ "]" ++ show f
    show (Dia name f)        = "<" ++ show name ++ ">" ++ show f
+   show (IBox name f)       = "[-" ++ show name ++ "]" ++ show f
+   show (IDia name f)       = "<-" ++ show name ++ ">" ++ show f
    show (At nom f)          = show nom ++ ":" ++ show f
    show (Down i f)          = "down " ++ show i ++ "." ++ show f
 
@@ -64,6 +68,8 @@ conv_ (f1 F.:-->: f2)  = conv_ f1 `Impl` conv_ f2
 conv_ (f1 F.:<-->: f2) = Conj [Impl cf1 cf2, Impl cf2 cf1] where cf1 = conv_ f1 ; cf2 = conv_ f2
 conv_ (F.Diam r f)     = Dia r (conv_ f)
 conv_ (F.Box r f)      = Box r (conv_ f)
+conv_ (F.IDiam r f)    = IDia r (conv_ f)
+conv_ (F.IBox r f)     = IBox r (conv_ f)
 conv_ (F.At n f)       = At n (conv_ f)
 conv_ (F.A f)          = A (conv_ f)
 conv_ (F.E f)          = E (conv_ f)
