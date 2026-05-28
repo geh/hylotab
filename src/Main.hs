@@ -16,7 +16,7 @@ import System.Timeout ( timeout )
 
 import Control.Monad.Error (MonadError(..))
 import Control.Applicative ( (<$>) )
-import Prelude hiding ( catch, log )
+import Prelude hiding ( log )
 import Control.Exception   ( catch, SomeException )
 import Control.Monad(unless)
 
@@ -124,9 +124,8 @@ type ParsingErrMsg = String
 parseCmds :: [String] -> Params -> Either ParsingErrMsg Params
 parseCmds argv par = case getOpt RequireOrder options argv of
                        (clpMods, [],  []) -> thread clpMods par
-                       (      _,unk,  []) -> fail $ "Unknown option: " ++
-                                                   unwords unk
-                       (     _,   _,errs) -> fail $ unlines errs
+                       (      _,unk,  []) -> Left $ "Unknown option: " ++ unwords unk
+                       (     _,   _,errs) -> Left $ unlines errs
 
 
 thread :: Monad m => [a -> m a] -> a -> m a
